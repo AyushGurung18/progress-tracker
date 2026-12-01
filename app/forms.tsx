@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { ArrowUpRight, CalendarPlus, Trash2, X } from "lucide-react";
 import {
-  actionTypes, displayDate, displayTime, requiresAppliedDate, safeUrl, stages,
+  actionTypes, requiresAppliedDate, safeUrl, stages,
 } from "../lib/tracker";
 import type { Application, FollowUp, Stage } from "../lib/tracker";
 
@@ -231,42 +231,6 @@ export function FollowUpForm({ action, applications, applicationId, today, close
           </div>
         </footer>
       </form>
-    </Modal>
-  );
-}
-
-export function ExampleDetails({ application, action, close }: {
-  application?: Application;
-  action?: FollowUp;
-  close: () => void;
-}) {
-  return (
-    <Modal
-      title={action?.title ?? application?.role ?? "Example application"}
-      description={application?.company}
-      close={close}
-    >
-      <div className="form-body example-details">
-        <span className="demo-pill">Example data</span>
-        {action ? (
-          <dl>
-            <div><dt>Type</dt><dd>{action.type}</dd></div>
-            <div><dt>Date</dt><dd>{displayDate(action.date)}{action.time && " · " + displayTime(action.time)}</dd></div>
-          </dl>
-        ) : application && (
-          <dl>
-            <div><dt>Stage</dt><dd>{application.stage}</dd></div>
-            <div><dt>Location</dt><dd>{application.location}</dd></div>
-            <div><dt>Date applied</dt><dd>{application.appliedOn ? displayDate(application.appliedOn) : "—"}</dd></div>
-            {application.notes && <div><dt>Notes</dt><dd>{application.notes}</dd></div>}
-          </dl>
-        )}
-      </div>
-      <footer className="modal-footer">
-        <div className="modal-buttons">
-          <button type="button" className="button secondary" onClick={close}>Close</button>
-        </div>
-      </footer>
     </Modal>
   );
 }

@@ -1,9 +1,27 @@
-import { collectionStatus, getActiveRun, queueCollection } from "../../../lib/collection-store";
+import { after } from "next/server";
+import { advanceCollection, collectionStatus, getActiveRun, queueCollection } from "../../../lib/collection-store";
 import { database } from "../../../lib/database";
 import { registerSources } from "../../../lib/collection-registry";
 import { signedInUser } from "../../../lib/neon-auth";
 
+export const maxDuration = 300;
 const headers = { "Cache-Control": "no-store" };
+
+function scheduleScan(id: string) {
+  if (process.env.VERCEL !== "1") return;
+  after(async () => {
+    const stopAt = Date.now() + 180_000;
+    try {
+      do {
+        const batch = await advanceCollection(id);
+        if (!batch.active || batch.processed === 0) break;
+      } while (Date.now() < stopAt);
+    } catch {
+      console.error("Shortlist collection run did not finish.");
+    }
+  });
+}
+
 export async function GET(request: Request) {
   const selected = new URL(request.url).searchParams.get("run") ?? "";
   try { return Response.json(await collectionStatus(selected), { headers }); }
@@ -27,12 +45,18 @@ export async function POST(request: Request) {
       }
     }
     const active = await getActiveRun();
-    if (active) return Response.json({ id: active, ongoing: true }, { headers });
+    if (active) {
+      scheduleScan(active);
+      return Response.json({ id: active, ongoing: true }, { headers });
+    }
     const sql = database();
     const [recent] = await sql`SELECT id FROM shortlist.collection_runs WHERE created_at > now()-interval '5 minutes'
       ORDER BY created_at DESC LIMIT 1`;
     if (recent) return Response.json({ error: "The boards were checked recently. Wait five minutes between runs." }, { status: 429, headers });
     const scope = new URL(request.url).searchParams.get("scope");
-    return Response.json({ id: await queueCollection(false, scope === "ncr", scope === "expanded"), ongoing: true }, { status: 202, headers });
+    const id = await queueCollection(false, scope === "ncr", scope === "expanded");
+    if (!id) return Response.json({ error: "Could not start a scan. Refresh to see the latest run." }, { status: 503, headers });
+    scheduleScan(id);
+    return Response.json({ id, ongoing: true }, { status: 202, headers });
   } catch { return Response.json({ error: "Could not queue the collection." }, { status: 503, headers }); }
 }

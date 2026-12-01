@@ -51,9 +51,8 @@ async function alertRequest(action: string, body: object = {}) {
   return payload;
 }
 
-export function Jobs({ applications, realWorkspace, account, signIn, save, prepare }: {
+export function Jobs({ applications, account, signIn, save, prepare }: {
   applications: Application[];
-  realWorkspace: boolean;
   account: boolean;
   signIn: () => void;
   save: (job: Job) => Promise<void>;
@@ -156,12 +155,17 @@ export function Jobs({ applications, realWorkspace, account, signIn, save, prepa
     setAlertBusy(true);
     setAlertText("");
     try {
-      if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
-        throw new Error("Use a browser that supports Web Push to enable device alerts.");
+      if (!("serviceWorker" in navigator) || !("Notification" in window)) {
+        throw new Error("Use a browser that supports notifications to enable alerts.");
       }
       if (await Notification.requestPermission() !== "granted") throw new Error("Allow notifications in your browser settings.");
-      const { publicKey } = await alertRequest("key");
       await navigator.serviceWorker.register("/shortlist-worker.js");
+      if (!status?.configured || !("PushManager" in window)) {
+        saveOpenTabAlerts(true);
+        setAlertText("Alerts are on while Find jobs is open.");
+        return;
+      }
+      const { publicKey } = await alertRequest("key");
       const registration = await navigator.serviceWorker.ready;
       const current = await registration.pushManager.getSubscription();
       const subscription = current ?? await registration.pushManager.subscribe({
@@ -196,7 +200,7 @@ export function Jobs({ applications, realWorkspace, account, signIn, save, prepa
       if (action === "disable") {
         saveOpenTabAlerts(false);
         const registration = await navigator.serviceWorker.getRegistration();
-        try { await (await registration?.pushManager.getSubscription())?.unsubscribe(); } catch { /* The server has already removed this watch. */ }
+        try { await (await registration?.pushManager?.getSubscription())?.unsubscribe(); } catch { /* The server has already removed this watch. */ }
       }
       setAlertText(action === "test" ? "Test alert accepted by the browser push service." : "Browser alerts are off.");
     } catch (error) {
@@ -207,7 +211,7 @@ export function Jobs({ applications, realWorkspace, account, signIn, save, prepa
     }
   }
 
-  const savedUrls = new Map(realWorkspace ? applications.map(app => [app.url, app]) : []);
+  const savedUrls = new Map(applications.map(app => [app.url, app]));
   const jobs = feed?.jobs ?? [];
   const onlineCount = feed?.boards.filter(board => board.available).length ?? 0;
   const alertsNeedUpdate = status?.enabled && status.filters &&
@@ -245,13 +249,16 @@ export function Jobs({ applications, realWorkspace, account, signIn, save, prepa
             <p className="form-detail">
               {status?.enabled
                 ? "On for this browser. Alerts are sent after a scheduled check finds a new match."
-                : openTabAlerts ? "On while Find jobs is open in this browser." : "Get notified when a scheduled check finds a new role matching your filters."}
+                : openTabAlerts ? "On while Find jobs is open in this browser." : status?.configured
+                  ? "Get notified when a scheduled check finds a new role matching your filters."
+                  : "Get notified when Find jobs finds a new role matching your filters while this page is open."}
             </p>
             {status?.checkedAt && <p className="form-detail">Last alert check {clockStamp(status.checkedAt)}</p>}
             {alertsNeedUpdate && <p className="form-detail">Your search filters changed. Update alerts to use the new filters.</p>}
             <div className="section-tools">
               {account && status?.configured && (!status.enabled || alertsNeedUpdate) && <button className="button secondary" disabled={alertBusy} onClick={enableAlerts}>{status.enabled ? "Update alert filters" : "Enable alerts"}</button>}
               {!account && status?.configured && <button className="button secondary" onClick={signIn}>Sign in to enable</button>}
+              {status && !status.configured && !openTabAlerts && <button className="button secondary" disabled={alertBusy} onClick={enableAlerts}>Enable tab alerts</button>}
               {(status?.enabled || openTabAlerts) && <>
                 <button className="button secondary" disabled={alertBusy} onClick={() => manageAlert("test")}>Send test alert</button>
                 <button className="text-button" disabled={alertBusy} onClick={() => manageAlert("disable")}>Turn off</button>
@@ -269,7 +276,10 @@ export function Jobs({ applications, realWorkspace, account, signIn, save, prepa
             <h2>Open roles {feed && onlineCount > 0 ? <span className="count-pill">{jobs.length}</span> : null}</h2>
             <p>{feed ? "Checked " + clockStamp(feed.checkedAt) : "Live company career boards"} · Refreshes every 5 minutes while open</p>
           </div>
-          <button className="button secondary compact-button" disabled={loading} onClick={() => { setOnlineMessage(""); void refresh(); }}><RefreshCw size={15} /> {loading ? "Checking…" : "Refresh"}</button>
+          <div className="campaign-actions">
+            <a href="#collection" className="button secondary compact-button">Browse full catalog</a>
+            <button className="button secondary compact-button" disabled={loading} onClick={() => { setOnlineMessage(""); void refresh(); }}><RefreshCw size={15} /> {loading ? "Checking…" : "Refresh"}</button>
+          </div>
         </header>
         <div className="job-feed-notes">
           {feed && (

@@ -185,32 +185,3 @@ export function parseWorkspace(raw: string): Workspace | null {
     return null;
   }
 }
-
-export function sampleWorkspace(today: string): Workspace {
-  const entries: [string, string, Stage, number | null, string, string][] = [
-    ["Linear", "Full-stack Engineer", "Interview", -1, "Remote", "Prepare two examples of improvements to internal tools."],
-    ["Vercel", "Software Engineer, DX", "Screening", -2, "Remote", "Review developer tooling projects before the recruiter call."],
-    ["Razorpay", "Backend Engineer", "Applied", -3, "Bengaluru", "Application submitted through the company careers page."],
-    ["Supabase", "Software Engineer", "Applied", -4, "Remote", ""],
-    ["Postman", "Software Development Engineer", "Offer", -5, "Bengaluru", "Review the written offer and prepare questions."],
-    ["Hugging Face", "Applied AI Engineer", "Saved", null, "Remote", ""],
-    ["Atlassian", "Product Engineer", "Rejected", -6, "Remote", ""],
-    ["Notion", "Software Engineer, Infrastructure", "Applied", -6, "Remote", ""],
-  ];
-
-  const applications = entries.map(([company, role, stage, days, location, notes], index): Application => ({
-    id: "sample-" + index,
-    company, role, stage, location, notes,
-    url: "",
-    appliedOn: days === null ? "" : offsetDate(today, days),
-    updatedAt: offsetDate(today, index === 0 ? 0 : -index) + "T09:00:00.000Z",
-  }));
-
-  const followUps: FollowUp[] = [
-    { id: "demo-interview", applicationId: "sample-0", title: "Technical interview", type: "Interview", date: today, time: "11:00", completed: false },
-    { id: "demo-follow-up", applicationId: "sample-1", title: "Follow up with recruiter", type: "Follow-up", date: offsetDate(today, -2), time: "", completed: false },
-    { id: "demo-deadline", applicationId: "sample-4", title: "Offer response due", type: "Deadline", date: offsetDate(today, 5), time: "", completed: false },
-  ];
-
-  return { ...emptyWorkspace(), applications, followUps };
-}

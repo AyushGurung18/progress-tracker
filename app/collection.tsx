@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Bookmark, Check, RefreshCw } from "lucide-react";
 import type { Job } from "../lib/job-search";
 import type { Application } from "../lib/tracker";
@@ -13,7 +13,7 @@ import { referralTarget } from "../lib/referrals";
 import type { Referral, ReferralTarget } from "../lib/referrals";
 
 type Totals = { vacancies: number; matches: number; with_email: number; matches_with_email: number; inboxes: number; ncr_open: number; ncr_published_30: number; ncr_software_published_30: number; india_open: number; remote_india_open: number; sponsored_open: number };
-type Run = { id: string; created_at: string; finished_at: string | null; total: number; queued: number; fetching: number; saving: number; done: number; failed: number };
+type Run = { id: string; created_at: string; finished_at: string | null; last_progress_at: string; total: number; queued: number; fetching: number; saving: number; done: number; failed: number };
 type Task = { board_id: string; company: string; provider: string; stage: "queued" | "fetching" | "saving" | "done" | "failed"; listed: number; matched: number; with_email: number; detail: string };
 type Status = { totals: Totals; runs: Run[]; sources: Task[] };
 type CatalogJob = { id: string; title: string; company: string; location: string; url: string; source_date: string | null; date_label: "Published" | "Updated" | "Seen"; board: string; matched: boolean; email: string; remote_status: "" | "india" | "restricted" | "unknown"; visa_sponsorship: boolean; provider: string };
@@ -47,6 +47,7 @@ function RunPanel({ status, runId, selectRun, start, busy }: {
   status: Status; runId: string; selectRun: (id: string) => void; start: (region: ScanScope) => void; busy: boolean;
 }) {
   const active = status.runs.find(run => !run.finished_at);
+  const canResume = active && Date.now() - Date.parse(active.last_progress_at) >= 300_000;
   const run = status.runs.find(run => run.id === runId) ?? status.runs[0];
   const [filter, setFilter] = useState<Task["stage"] | "all">("all");
   const [expanded, setExpanded] = useState(false);
@@ -62,8 +63,8 @@ function RunPanel({ status, runId, selectRun, start, busy }: {
             onChange={event => setScanRegion(event.target.value as ScanScope)}>
             <option value="ncr">NCR-focused boards</option><option value="expanded">Remote, sponsorship and hiring inboxes</option><option value="all">All boards</option>
           </select>
-          <button className="button secondary compact-button" disabled={busy || Boolean(active)} onClick={() => start(scanRegion)}>
-            <RefreshCw size={15} />{active ? "Scan running" : busy ? "Queuing…" : "Run scan"}
+          <button className="button secondary compact-button" disabled={busy || Boolean(active && !canResume)} onClick={() => start(scanRegion)}>
+            <RefreshCw size={15} />{busy ? "Queuing…" : canResume ? "Resume scan" : active ? "Scan running" : "Run scan"}
           </button>
         </div>
       </header>
@@ -104,8 +105,8 @@ function RunPanel({ status, runId, selectRun, start, busy }: {
   );
 }
 
-function Catalog({ applications, realWorkspace, save, prepare, refer }: {
-  applications: Application[]; realWorkspace: boolean; save: (job: Job) => Promise<unknown>;
+function Catalog({ applications, revision, save, prepare, refer }: {
+  applications: Application[]; revision?: string; save: (job: Job) => Promise<unknown>;
   prepare: (app: Application, email?: string) => void;
   refer: (target: ReferralTarget) => void;
 }) {
@@ -121,6 +122,7 @@ function Catalog({ applications, realWorkspace, save, prepare, refer }: {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState("");
+  const request = useRef<AbortController | null>(null);
   const searchParams = useCallback((cursor = "") => new URLSearchParams({
     q: search, scope: scope === "matches" ? "matches" : "all", email: scope === "email" ? "1" : "",
     region, days, published: dateType === "published" ? "1" : "", juniorMid: scope === "matches" && juniorMid ? "1" : "",
@@ -129,6 +131,7 @@ function Catalog({ applications, realWorkspace, save, prepare, refer }: {
 
   useEffect(() => {
     const controller = new AbortController();
+    request.current = controller;
     setLoading(true);
     setError("");
     read<{ rows: CatalogJob[]; cursor: string | null }>("/api/collection/catalog?" + searchParams(), { signal: controller.signal })
@@ -136,9 +139,9 @@ function Catalog({ applications, realWorkspace, save, prepare, refer }: {
       .catch(err => { if (!controller.signal.aborted) setError(message(err)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [searchParams]);
+  }, [searchParams, revision]);
 
-  const saved = new Map(realWorkspace ? applications.map(app => [app.url, app]) : []);
+  const saved = new Map(applications.map(app => [app.url, app]));
   return (
     <section className="panel">
       <header className="section-head"><div><h2>Vacancy catalog</h2><p>Filter vacancies by location, role, and source date.</p></div></header>
@@ -209,13 +212,18 @@ function Catalog({ applications, realWorkspace, save, prepare, refer }: {
       })}
       {result.cursor && <div className="section-footer">
         <button className="button secondary" disabled={loading} onClick={async () => {
-          if (!result.cursor) return;
+          const signal = request.current?.signal;
+          if (!result.cursor || !signal) return;
           setLoading(true);
+          setError("");
           try {
-            const next = await read<typeof result>("/api/collection/catalog?" + searchParams(result.cursor));
-            setResult(current => ({ rows: [...current.rows, ...next.rows.filter(row => !current.rows.some(existing => existing.id === row.id))], cursor: next.cursor }));
-          } catch (err) { setError(message(err)); }
-          finally { setLoading(false); }
+            const next = await read<typeof result>("/api/collection/catalog?" + searchParams(result.cursor), { signal });
+            if (!signal.aborted) setResult(current => {
+              const known = new Set(current.rows.map(row => row.id));
+              return { rows: [...current.rows, ...next.rows.filter(row => !known.has(row.id))], cursor: next.cursor };
+            });
+          } catch (err) { if (!signal.aborted) setError(message(err)); }
+          finally { if (!signal.aborted) setLoading(false); }
         }}>{loading ? "Loading…" : "Load more vacancies"}</button>
       </div>}
     </section>
@@ -267,8 +275,8 @@ function OutreachProgress({ account, signIn }: { account: boolean; signIn: () =>
   </section>;
 }
 
-export function Collection({ applications, realWorkspace, account, signIn, save, prepare, draft, refer, referrals, prepareReferrals }: {
-  applications: Application[]; realWorkspace: boolean; account: boolean; signIn: () => void;
+export function Collection({ applications, account, signIn, save, prepare, draft, refer, referrals, prepareReferrals }: {
+  applications: Application[]; account: boolean; signIn: () => void;
   save: (job: Job) => Promise<unknown>; prepare: (app: Application, email?: string) => void;
   draft: (lead: LeadFields) => Promise<void>;
   refer: (target: ReferralTarget) => void;
@@ -280,6 +288,7 @@ export function Collection({ applications, realWorkspace, account, signIn, save,
   const [view, setView] = useState<"catalog" | "contacts" | "referrals" | "progress">("catalog");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [statusError, setStatusError] = useState("");
   const [adding, setAdding] = useState(false);
   const [sourceList, setSourceList] = useState("");
   const [sourceError, setSourceError] = useState("");
@@ -290,8 +299,11 @@ export function Collection({ applications, realWorkspace, account, signIn, save,
   const refresh = useCallback(async (signal?: AbortSignal) => {
     try {
       const data = await read<Status>("/api/collection?" + new URLSearchParams({ run: runId }), { signal });
-      if (!signal?.aborted) setStatus(data);
-    } catch (err) { if (!signal?.aborted) setError(message(err)); }
+      if (!signal?.aborted) {
+        setStatus(data);
+        setStatusError("");
+      }
+    } catch (err) { if (!signal?.aborted) setStatusError(message(err)); }
   }, [runId]);
 
   useEffect(() => {
@@ -314,6 +326,7 @@ export function Collection({ applications, realWorkspace, account, signIn, save,
 
   return <>
     {error && <p role="alert" className="campaign-feedback">{error}</p>}
+    {statusError && <p role="alert" className="campaign-feedback">{statusError}</p>}
     {sourceNote && <p role="status" className="campaign-feedback">{sourceNote}</p>}
     {status && <>
       <dl className="stats-grid" aria-label="Collection totals">
@@ -337,7 +350,7 @@ export function Collection({ applications, realWorkspace, account, signIn, save,
       <button className="button secondary" aria-pressed={view === "progress"} onClick={() => setView("progress")}>My outreach progress</button>
     </div>
     {view === "catalog"
-      ? <Catalog applications={applications} realWorkspace={realWorkspace} save={save} prepare={prepare} refer={refer} />
+      ? <Catalog applications={applications} revision={status?.runs.find(run => run.finished_at)?.id} save={save} prepare={prepare} refer={refer} />
       : view === "contacts" ? <HiringContacts save={save} draft={draft} refer={refer} />
       : view === "referrals" ? <Referrals saved={referrals} open={refer} prepare={prepareReferrals} /> : <OutreachProgress account={account} signIn={signIn} />}
     {adding && <Modal title="Add career boards" description="CSV-style input with one company and public Greenhouse, Ashby, Lever, or SmartRecruiters board URL per line." close={() => setAdding(false)}>

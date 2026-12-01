@@ -110,9 +110,9 @@ async function executeTask(task: Task) {
   }
 }
 
-export async function advanceCollection() {
+export async function advanceCollection(expectedRun?: string) {
   const run = await getActiveRun();
-  if (!run) return { active: false, processed: 0 };
+  if (!run || (expectedRun && run !== expectedRun)) return { active: false, processed: 0 };
   const tasks = await claim(run, 5);
   const regional = tasks.filter(task => task.provider === "smartrecruiters");
   const other = tasks.filter(task => task.provider !== "smartrecruiters");
@@ -133,7 +133,7 @@ export async function advanceCollection() {
 export async function collectionStatus(runId?: string) {
   const sql = database();
   const [runs, totals] = await sql.transaction([
-    sql`SELECT r.id, r.created_at, r.finished_at, count(t.board_id)::int AS total,
+    sql`SELECT r.id, r.created_at, r.finished_at, COALESCE(max(t.updated_at), r.created_at) AS last_progress_at, count(t.board_id)::int AS total,
       (count(*) FILTER (WHERE t.stage='queued'))::int AS queued,
       (count(*) FILTER (WHERE t.stage='fetching'))::int AS fetching,
       (count(*) FILTER (WHERE t.stage='saving'))::int AS saving,

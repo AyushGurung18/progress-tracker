@@ -3,14 +3,14 @@
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import {
-  ArrowRight, BriefcaseBusiness, CalendarDays, Check, ChevronsUpDown, Download, FlaskConical,
+  BriefcaseBusiness, CalendarDays, Check, ChevronsUpDown, Download,
   LayoutGrid, Plus, Search, Settings, Upload, UsersRound, Telescope, MailPlus, Database,
 } from "lucide-react";
 import {
-  dateKey, displayDate, emptyWorkspace, parseWorkspace, sampleWorkspace, stages, storageEvent, storageKey,
+  dateKey, displayDate, emptyWorkspace, parseWorkspace, stages, storageEvent, storageKey,
 } from "../lib/tracker";
 import type { Application, FollowUp, Profile, Workspace } from "../lib/tracker";
-import { ApplicationForm, ExampleDetails, FollowUpForm, Modal } from "./forms";
+import { ApplicationForm, FollowUpForm, Modal } from "./forms";
 import type { SaveApplication, SaveFollowUp } from "./forms";
 import { ActionRow, ApplicationTable, EmptyState, Overview, VacancyOverview } from "./overview";
 import { AccountDialog, authClient } from "./account";
@@ -43,7 +43,6 @@ type Editor =
   | { type: "referral"; target: ReferralTarget; lead?: Lead }
   | { type: "application"; application?: Application }
   | { type: "follow-up"; action?: FollowUp; applicationId?: string }
-  | { type: "example"; application?: Application; action?: FollowUp }
   | { type: "lead"; lead?: Lead }
   | { type: "draft"; lead: Lead }
   | { type: "account" }
@@ -94,9 +93,9 @@ function Brand() {
   );
 }
 
-function Profiles({ profile, demo, save, exportData, importData, account, signOut, copyLocal }: {
+function Profiles({ profile, hasWorkspace, save, exportData, importData, account, signOut, copyLocal }: {
   profile: Profile;
-  demo: boolean;
+  hasWorkspace: boolean;
   save: (profile: Profile) => void;
   exportData: () => void;
   importData: (file: File) => Promise<void>;
@@ -132,13 +131,13 @@ function Profiles({ profile, demo, save, exportData, importData, account, signOu
             <label>Target role<input name="role" maxLength={120} defaultValue={profile.targetRole} /></label>
             <label>Applications per week<input name="goal" type="number" min={1} max={100} required defaultValue={profile.weeklyGoal} /></label>
           </div>
-          <div className="settings-footer"><button className="button primary" type="submit">{demo ? "Start tracker with these settings" : "Save settings"}</button></div>
+          <div className="settings-footer"><button className="button primary" type="submit">Save settings</button></div>
         </form>
       </section>
       <section className="panel settings-panel">
         <header className="section-head"><div><h2>Backups</h2><p>{account ? "Your applications, follow-ups, and leads are saved to your Neon account." : "Your applications, follow-ups, and leads are stored in this browser."} Download a backup to keep a copy.</p></div></header>
         <div className="backup-buttons">
-          <button className="button secondary" disabled={demo} onClick={exportData}><Download size={17} /> Download backup</button>
+          <button className="button secondary" disabled={!hasWorkspace} onClick={exportData}><Download size={17} /> Download backup</button>
           <button className="button secondary" onClick={() => fileInput.current?.click()}><Upload size={17} /> Import backup</button>
           <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={handleImport} />
           <p>Import adds missing entries and keeps your current records.</p>
@@ -248,9 +247,7 @@ export default function Tracker({ cloudEnabled, account }: {
   const local = useMemo(() => parseWorkspace(raw), [raw]);
   const saved = account ? cloud.row?.workspace ?? null : local;
   const ready = Boolean(today && (!account || cloud.row));
-  const example = useMemo(() => today ? sampleWorkspace(today) : emptyWorkspace(), [today]);
-  const demo = !saved && (account ? cloud.row?.revision === 0 : !raw);
-  const workspace = saved ?? (demo ? example : emptyWorkspace());
+  const workspace = saved ?? emptyWorkspace();
   const { profile, applications, followUps, leads, referrals } = workspace;
   const recent = [...applications].sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
   const ordered = [...followUps].sort((left, right) => (left.date + left.time).localeCompare(right.date + right.time));
@@ -317,11 +314,6 @@ export default function Tracker({ cloudEnabled, account }: {
     } catch {
       return false;
     }
-  }
-
-  async function startTracker() {
-    const ok = await commit(current => current);
-    notify(ok ? "Your tracker is ready." : "Could not start the workspace.", !ok);
   }
 
   async function saveApplication(values: SaveApplication, id?: string) {
@@ -528,15 +520,11 @@ export default function Tracker({ cloudEnabled, account }: {
   }
 
   function openApplication(application: Application) {
-    setEditor({ type: demo ? "example" : "application", application });
+    setEditor({ type: "application", application });
   }
 
   function openAction(action: FollowUp) {
-    if (demo) {
-      setEditor({ type: "example", action, application: applications.find(app => app.id === action.applicationId) });
-    } else {
-      setEditor({ type: "follow-up", action });
-    }
+    setEditor({ type: "follow-up", action });
   }
 
   const page = {
@@ -574,12 +562,6 @@ export default function Tracker({ cloudEnabled, account }: {
         <header className="topbar">
           <div className="breadcrumbs"><span>Workspace</span><span className="breadcrumb-divider">/</span><strong>{title}</strong></div>
           <div className="topbar-meta">
-            {ready && demo && screen !== "overview" && screen !== "jobs" && screen !== "leads" && screen !== "campaigns" && screen !== "collection" && (
-              <div className="demo-area">
-                <span className="demo-pill"><FlaskConical size={13} /> Example data</span>
-                <button className="text-button start-button" onClick={startTracker}>Start fresh <ArrowRight size={14} /></button>
-              </div>
-            )}
             {cloudEnabled && (account
               ? <button className="text-button" onClick={() => navigate("settings")}>Cloud workspace</button>
               : <button className="button secondary compact-button" onClick={signIn}>Sign in</button>)}
@@ -591,9 +573,9 @@ export default function Tracker({ cloudEnabled, account }: {
           <header className="page-head">
             <div><h1>{page.heading}</h1><p>{page.description}</p></div>
             {ready && screen !== "settings" && screen !== "jobs" && screen !== "campaigns" && screen !== "collection" && (
-              <button className="button primary page-action" onClick={screen === "leads" ? addLead : screen === "follow-ups" && !demo && applications.length ? addAction : add}>
+              <button className="button primary page-action" onClick={screen === "leads" ? addLead : screen === "follow-ups" && applications.length ? addAction : add}>
                 <Plus size={19} strokeWidth={2.1} />
-                {screen === "leads" ? "Add lead" : screen === "follow-ups" && !demo && applications.length ? "Add follow-up" : "Add application"}
+                {screen === "leads" ? "Add lead" : screen === "follow-ups" && applications.length ? "Add follow-up" : "Add application"}
               </button>
             )}
           </header>
@@ -602,22 +584,22 @@ export default function Tracker({ cloudEnabled, account }: {
           {!ready && !cloud.error && <p className="loading" role="status">Loading workspace…</p>}
           {account && cloud.error && <p className="storage-error" role="alert">Could not sync with Neon. <button className="text-button" onClick={() => window.location.reload()}>Reload workspace</button></p>}
           {screen === "overview" && <VacancyOverview browse={() => navigate("collection")} />}
-          {ready && screen === "overview" && <Overview workspace={saved ?? emptyWorkspace()} today={today}
-            recent={demo ? [] : recent} pending={demo ? [] : pending}
-            openApp={openApplication} openAction={openAction} toggleAction={demo ? undefined : toggleAction}
+          {ready && screen === "overview" && <Overview workspace={workspace} today={today}
+            recent={recent} pending={pending}
+            openApp={openApplication} openAction={openAction} toggleAction={toggleAction}
             add={add} showApplications={() => navigate("applications")} showFollowUps={() => navigate("follow-ups")}
             editGoal={() => setEditor({ type: "goal" })} />}
           {ready && screen === "applications" && <Applications applications={recent} open={openApplication} add={add} />}
           {ready && screen === "follow-ups" && <FollowUps pending={pending} completed={completed} applications={applications}
-            today={today} open={openAction} toggle={demo ? undefined : toggleAction} add={addAction} addApplication={add} />}
-          {ready && screen === "jobs" && <Jobs applications={applications} realWorkspace={!demo} account={Boolean(account)} signIn={signIn} save={saveJob} prepare={prepareCampaign} />}
-          {ready && screen === "collection" && <Collection applications={applications} realWorkspace={!demo} account={Boolean(account)} signIn={signIn} save={saveJob} prepare={prepareCampaign} draft={openHiringDraft} referrals={referrals} refer={openReferral} prepareReferrals={saveReviewedReferrals} />}
+            today={today} open={openAction} toggle={toggleAction} add={addAction} addApplication={add} />}
+          {ready && screen === "jobs" && <Jobs applications={applications} account={Boolean(account)} signIn={signIn} save={saveJob} prepare={prepareCampaign} />}
+          {ready && screen === "collection" && <Collection applications={applications} account={Boolean(account)} signIn={signIn} save={saveJob} prepare={prepareCampaign} draft={openHiringDraft} referrals={referrals} refer={openReferral} prepareReferrals={saveReviewedReferrals} />}
           {ready && screen === "leads" && <Leads leads={leads} today={today} add={addLead}
             open={lead => setEditor({ type: "lead", lead })} compose={lead => setEditor({ type: "draft", lead })} importLeads={importLeads}
             refer={lead => openReferral(auditedReferrals.find(target => target.company === lead.company)
               ?? referralTarget(lead.company, "", "", "", "lead:" + lead.id), lead)} />}
           {ready && screen === "campaigns" && <Campaigns account={Boolean(account)} signIn={signIn} seed={campaignSeed} seedEmail={campaignSeedEmail} consumeSeed={() => { setCampaignSeed(null); setCampaignSeedEmail(""); }} contacts={leads} />}
-          {ready && screen === "settings" && <Profiles profile={profile} demo={demo} save={saveProfile} exportData={exportData} importData={importData}
+          {ready && screen === "settings" && <Profiles profile={profile} hasWorkspace={Boolean(saved)} save={saveProfile} exportData={exportData} importData={importData}
             account={account} signOut={signOut} copyLocal={account && local ? () => importWorkspace(local) : undefined} />}
         </main>
       </div>
@@ -625,7 +607,6 @@ export default function Tracker({ cloudEnabled, account }: {
       {editor?.type === "referral" && <ReferralEditor key={editor.target.id} target={editor.target}
         draft={referrals.find(item => item.id === editor.target.id)} candidate={editor.lead}
         sender={name} close={close} save={saveReferral} />}
-      {editor?.type === "example" && <ExampleDetails application={editor.application} action={editor.action} close={close} />}
       {editor?.type === "application" && <ApplicationForm
         key={editor.application?.id ?? "add-application"} application={editor.application} today={today}
         targetRole={profile.targetRole} close={close}
@@ -649,7 +630,7 @@ export default function Tracker({ cloudEnabled, account }: {
       {editor?.type === "draft" && <OutreachDraft lead={editor.lead} profile={{ ...profile, name }} close={close}
         save={(subject, message) => saveDraft(editor.lead.id, subject, message)} />}
       {editor?.type === "goal" && (
-        <Modal title="Weekly application goal" description={demo ? "Saving a goal starts your own tracker with an empty application list." : "The goal resets each Monday."} close={close}>
+        <Modal title="Weekly application goal" description="The goal resets each Monday." close={close}>
           <form onSubmit={async event => {
             event.preventDefault();
             const fields = new FormData(event.currentTarget);
