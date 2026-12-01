@@ -12,7 +12,7 @@ import {
 import type { Application, FollowUp, Profile, Workspace } from "../lib/tracker";
 import { ApplicationForm, ExampleDetails, FollowUpForm, Modal } from "./forms";
 import type { SaveApplication, SaveFollowUp } from "./forms";
-import { ActionRow, ApplicationTable, EmptyState, Overview } from "./overview";
+import { ActionRow, ApplicationTable, EmptyState, Overview, VacancyOverview } from "./overview";
 import { AccountDialog, authClient } from "./account";
 import { useCloudWorkspace } from "./cloud-workspace";
 import { Jobs } from "./jobs";
@@ -540,7 +540,7 @@ export default function Tracker({ cloudEnabled, account }: {
   }
 
   const page = {
-    overview: { heading: "Job search overview", description: "See where your applications stand and what’s due next." },
+    overview: { heading: "Job search overview", description: "See open vacancies, your application progress, and upcoming follow-ups." },
     applications: { heading: "Applications", description: "Search your roles and update their application stages." },
     "follow-ups": { heading: "Follow-ups", description: "Review interviews, deadlines, and reminders." },
     jobs: { heading: "Find jobs", description: "Find open roles on selected company career boards and add them to your tracker." },
@@ -574,7 +574,7 @@ export default function Tracker({ cloudEnabled, account }: {
         <header className="topbar">
           <div className="breadcrumbs"><span>Workspace</span><span className="breadcrumb-divider">/</span><strong>{title}</strong></div>
           <div className="topbar-meta">
-            {ready && demo && screen !== "jobs" && screen !== "leads" && screen !== "campaigns" && screen !== "collection" && (
+            {ready && demo && screen !== "overview" && screen !== "jobs" && screen !== "leads" && screen !== "campaigns" && screen !== "collection" && (
               <div className="demo-area">
                 <span className="demo-pill"><FlaskConical size={13} /> Example data</span>
                 <button className="text-button start-button" onClick={startTracker}>Start fresh <ArrowRight size={14} /></button>
@@ -601,7 +601,9 @@ export default function Tracker({ cloudEnabled, account }: {
           {today && !account && raw && !saved && <p className="storage-error" role="alert">Your saved workspace couldn’t be read. You can restore a valid backup in Settings.</p>}
           {!ready && !cloud.error && <p className="loading" role="status">Loading workspace…</p>}
           {account && cloud.error && <p className="storage-error" role="alert">Could not sync with Neon. <button className="text-button" onClick={() => window.location.reload()}>Reload workspace</button></p>}
-          {ready && screen === "overview" && <Overview workspace={workspace} today={today} recent={recent} pending={pending}
+          {screen === "overview" && <VacancyOverview browse={() => navigate("collection")} />}
+          {ready && screen === "overview" && <Overview workspace={saved ?? emptyWorkspace()} today={today}
+            recent={demo ? [] : recent} pending={demo ? [] : pending}
             openApp={openApplication} openAction={openAction} toggleAction={demo ? undefined : toggleAction}
             add={add} showApplications={() => navigate("applications")} showFollowUps={() => navigate("follow-ups")}
             editGoal={() => setEditor({ type: "goal" })} />}

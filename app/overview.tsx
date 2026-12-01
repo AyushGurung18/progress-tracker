@@ -1,5 +1,6 @@
+import { useEffect, useState } from "react";
 import {
-  ArrowRight, BriefcaseBusiness, Check, ChevronRight, ClipboardList, Clock3, Send, Trophy, Video,
+  ArrowRight, BriefcaseBusiness, Check, ChevronRight, ClipboardList, Clock3, Database, Globe2, MapPin, Send, Trophy, Video, Wifi,
 } from "lucide-react";
 import type { Application, FollowUp, Stage, Workspace } from "../lib/tracker";
 import { displayDate, displayTime, offsetDate, weekStart } from "../lib/tracker";
@@ -151,6 +152,68 @@ function Pipeline({ applications }: { applications: Application[] }) {
   );
 }
 
+type VacancyTotals = { vacancies: number; ncr_open: number; india_open: number; remote_india_open: number };
+
+const vacancyStats = [
+  { key: "vacancies", label: "Open vacancies", icon: Database },
+  { key: "ncr_open", label: "Open in Delhi NCR", icon: MapPin },
+  { key: "india_open", label: "Open across India", icon: Globe2 },
+  { key: "remote_india_open", label: "Remote open to India", icon: Wifi },
+] as const;
+const number = new Intl.NumberFormat("en-IN");
+
+export function VacancyOverview({ browse }: { browse: () => void }) {
+  const [totals, setTotals] = useState<VacancyTotals | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let pending = false;
+    async function refresh() {
+      if (pending || document.visibilityState !== "visible") return;
+      pending = true;
+      try {
+        const response = await fetch("/api/collection", { cache: "no-store", signal: controller.signal });
+        if (!response.ok) throw new Error("Vacancy totals unavailable");
+        const data: { totals: VacancyTotals } = await response.json();
+        if (!controller.signal.aborted) {
+          setTotals(data.totals);
+          setUnavailable(false);
+        }
+      } catch {
+        if (!controller.signal.aborted) setUnavailable(true);
+      } finally { pending = false; }
+    }
+    void refresh();
+    window.addEventListener("focus", refresh);
+    const interval = window.setInterval(refresh, 60_000);
+    return () => {
+      controller.abort();
+      window.removeEventListener("focus", refresh);
+      window.clearInterval(interval);
+    };
+  }, []);
+
+  return (
+    <section aria-labelledby="vacancy-overview-heading">
+      <header className="section-head overview-section-heading">
+        <h2 id="vacancy-overview-heading">Vacancy catalog</h2>
+        <button className="text-button" onClick={browse}>Browse vacancies <ArrowRight size={16} /></button>
+      </header>
+      {unavailable && <p className="form-detail" role="status">Could not refresh vacancy totals.</p>}
+      {!unavailable && !totals && <span className="sr-only" role="status">Loading vacancy counts</span>}
+      <dl className="stats-grid" aria-label="Live vacancy totals">
+        {vacancyStats.map(({ key, label, icon: Icon }) => (
+          <div className="panel stat-card" key={key}>
+            <dt>{label}</dt><dd>{totals ? number.format(totals[key]) : "—"}</dd>
+            <span className="stat-icon" aria-hidden="true"><Icon size={18} strokeWidth={1.8} /></span>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 export function Overview({ workspace, today, recent, pending, openApp, openAction, toggleAction, add, showApplications, showFollowUps, editGoal }: {
   workspace: Workspace;
   today: string;
@@ -176,7 +239,7 @@ export function Overview({ workspace, today, recent, pending, openApp, openActio
   const chartMax = Math.max(2, ...days.map(day => day.count));
   const attentionCount = pending.filter(action => action.date <= today).length;
   const stats = [
-    { label: "Total tracked", value: applications.length, icon: BriefcaseBusiness },
+    { label: "Applications tracked", value: applications.length, icon: BriefcaseBusiness },
     { label: "Applications sent", value: applied.length, icon: Send },
     { label: "In interview", value: applications.filter(app => app.stage === "Interview").length, icon: Video },
     { label: "Offers and acceptances", value: applications.filter(app => app.stage === "Offer" || app.stage === "Accepted").length, icon: Trophy },
@@ -184,6 +247,7 @@ export function Overview({ workspace, today, recent, pending, openApp, openActio
 
   return (
     <>
+      <header className="section-head overview-section-heading"><h2>Your application progress</h2></header>
       <dl className="stats-grid" aria-label="Application totals">
         {stats.map(({ label, value, icon: Icon }) => (
           <div className="panel stat-card" key={label}>

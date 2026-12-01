@@ -232,6 +232,7 @@ input, textarea, select { min-width: 0; color-scheme: light; }
   gap: 10px;
   padding: 14px 18px;
 }
+.section-head.overview-section-heading { min-height: 0; padding: 0 0 9px; }
 .section-head h2 { font-size: 18px; letter-spacing: -.45px; font-weight: 820; line-height: 1.25; }
 .section-head p { margin-top: 4px; color: var(--muted); font-size: 13px; }
 .section-footer { border-top: 1px solid var(--line); padding: 9px 18px; }
