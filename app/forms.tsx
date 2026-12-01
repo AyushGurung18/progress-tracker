@@ -73,21 +73,25 @@ function RemoveButton({ label, remove }: { label: string; remove: () => void }) 
   );
 }
 
-export function ApplicationForm({ application, today, targetRole, close, save, remove, schedule }: {
+export function ApplicationForm({ application, today, targetRole, close, save, remove, schedule, campaign, referral }: {
   application?: Application;
   today: string;
   targetRole: string;
   close: () => void;
-  save: (values: SaveApplication) => boolean;
+  save: (values: SaveApplication) => Promise<boolean>;
   remove?: () => void;
   schedule?: () => void;
+  campaign?: () => void;
+  referral?: () => void;
 }) {
   const [stage, setStage] = useState<Stage>(application?.stage ?? "Applied");
   const [appliedOn, setAppliedOn] = useState(application?.appliedOn ?? today);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     setError("");
     const fields = new FormData(event.currentTarget);
     const company = String(fields.get("company")).trim();
@@ -97,16 +101,21 @@ export function ApplicationForm({ application, today, targetRole, close, save, r
 
     if (!company || !role) {
       setError("Enter a company and job title.");
+      return;
     } else if (rawUrl && (!url || url.length > 2048)) {
       setError("Enter a valid HTTP or HTTPS job posting link.");
-    } else if (save({
+      return;
+    }
+    setBusy(true);
+    const saved = await save({
       company, role, stage, appliedOn, url,
       location: String(fields.get("location")).trim(),
       notes: String(fields.get("notes")).trim(),
-    })) {
-      close();
-    } else {
-      setError("Your browser couldn’t save the application. Check your storage settings and try again.");
+    });
+    setBusy(false);
+    if (saved) close();
+    else {
+      setError("The application could not be saved. Try again.");
     }
   }
 
@@ -141,6 +150,8 @@ export function ApplicationForm({ application, today, targetRole, close, save, r
               Open job posting <ArrowUpRight size={15} />
             </a>
           )}
+          {referral && <button type="button" className="text-button" onClick={referral}>Prepare referral</button>}
+          {campaign && <button type="button" className="text-button" onClick={campaign}>Prepare outreach campaign</button>}
           {schedule && <button type="button" className="text-button" onClick={schedule}><CalendarPlus size={17} /> Schedule a follow-up</button>}
           {error && <p className="inline-error" role="alert">{error}</p>}
         </div>
@@ -148,7 +159,7 @@ export function ApplicationForm({ application, today, targetRole, close, save, r
           {remove && <RemoveButton label="Delete application and follow-ups?" remove={remove} />}
           <div className="modal-buttons">
             <button type="button" className="button secondary" onClick={close}>Cancel</button>
-            <button className="button primary" type="submit">{application ? "Save changes" : "Add application"}</button>
+            <button className="button primary" type="submit" disabled={busy}>{application ? "Save changes" : "Add application"}</button>
           </div>
         </footer>
       </form>
@@ -162,28 +173,34 @@ export function FollowUpForm({ action, applications, applicationId, today, close
   applicationId?: string;
   today: string;
   close: () => void;
-  save: (values: SaveFollowUp) => boolean;
+  save: (values: SaveFollowUp) => Promise<boolean>;
   remove?: () => void;
 }) {
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     setError("");
     const fields = new FormData(event.currentTarget);
     const title = String(fields.get("title")).trim();
 
     if (!title) {
       setError("Enter a title for this follow-up.");
-    } else if (save({
+      return;
+    }
+    setBusy(true);
+    const saved = await save({
       title,
       applicationId: String(fields.get("application")),
       type: String(fields.get("type")) as FollowUp["type"],
       date: String(fields.get("date")),
       time: String(fields.get("time")),
-    })) {
-      close();
-    } else {
+    });
+    setBusy(false);
+    if (saved) close();
+    else {
       setError("This follow-up couldn’t be saved. Check that the application is still in your tracker and try again.");
     }
   }
@@ -210,7 +227,7 @@ export function FollowUpForm({ action, applications, applicationId, today, close
           {remove && <RemoveButton label="Delete follow-up?" remove={remove} />}
           <div className="modal-buttons">
             <button type="button" className="button secondary" onClick={close}>Cancel</button>
-            <button type="submit" className="button primary">{action ? "Save changes" : "Add follow-up"}</button>
+            <button type="submit" className="button primary" disabled={busy}>{action ? "Save changes" : "Add follow-up"}</button>
           </div>
         </footer>
       </form>

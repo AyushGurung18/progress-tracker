@@ -1,3 +1,8 @@
+import { cleanEmail, leadFieldLimits, leadStages } from "./outreach";
+import type { Lead } from "./outreach";
+import { referralStages } from "./referrals";
+import type { Referral } from "./referrals";
+
 export const stages = [
   "Saved", "Applied", "Screening", "Interview", "Offer", "Accepted", "Rejected", "Withdrawn",
 ] as const;
@@ -36,6 +41,8 @@ export type Workspace = {
   profile: Profile;
   applications: Application[];
   followUps: FollowUp[];
+  leads: Lead[];
+  referrals: Referral[];
 };
 
 export const storageKey = "shortlist.workspace.v1";
@@ -47,6 +54,8 @@ export function emptyWorkspace(): Workspace {
     profile: { name: "", targetRole: "Software Development Engineer", weeklyGoal: 5 },
     applications: [],
     followUps: [],
+    leads: [],
+    referrals: [],
   };
 }
 
@@ -127,18 +136,41 @@ function isFollowUp(value: unknown): value is FollowUp {
     typeof completed === "boolean";
 }
 
+function isLead(value: unknown): value is Lead {
+  if (!isObject(value) || !isText(value.id, 128) || !value.id) return false;
+  return leadStages.some(stage => stage === value.stage) &&
+    Object.entries(leadFieldLimits).every(([key, limit]) => isText(value[key], limit)) &&
+    Boolean(cleanEmail(String(value.email))) &&
+    (!value.contactedOn || isDate(String(value.contactedOn))) &&
+    (!value.followUpOn || isDate(String(value.followUpOn)));
+}
+
+function isReferral(value: unknown): value is Referral {
+  if (!isObject(value)) return false;
+  const { id, company, role, url, location, name, source, message, stage, updatedAt } = value;
+  return isText(id, 2048) && Boolean(id) && isText(company, 120) && Boolean(company.trim())
+    && isText(role, 160) && isText(url, 2048) && (!url || Boolean(safeUrl(url)))
+    && (location === undefined || isText(location, 350)) && isText(name, 120)
+    && isText(source, 2048) && (!source || Boolean(safeUrl(source))) && isText(message, 6000)
+    && referralStages.some(option => option === stage) && isText(updatedAt, 32) && Number.isFinite(Date.parse(updatedAt));
+}
+
 export function parseWorkspace(raw: string): Workspace | null {
   try {
     const data: unknown = JSON.parse(raw);
     if (!isObject(data) || data.version !== 1) return null;
-    const { profile, applications, followUps } = data;
+    const { profile, applications, followUps, leads = [], referrals = [] } = data;
     if (!isObject(profile) || !isText(profile.name, 80) || !isText(profile.targetRole, 120) ||
       typeof profile.weeklyGoal !== "number" || !Number.isInteger(profile.weeklyGoal) ||
       profile.weeklyGoal < 1 || profile.weeklyGoal > 100 ||
       !Array.isArray(applications) || !applications.every(isApplication) ||
-      !Array.isArray(followUps) || !followUps.every(isFollowUp)) return null;
+      !Array.isArray(followUps) || !followUps.every(isFollowUp) ||
+      !Array.isArray(leads) || !leads.every(isLead) || !Array.isArray(referrals) || !referrals.every(isReferral)
+      || new Set(referrals.map(referral => referral.id)).size !== referrals.length) return null;
     const applicationIds = new Set(applications.map(app => app.id));
     const actionIds = new Set(followUps.map(action => action.id));
+    if (new Set(leads.map(lead => lead.id)).size !== leads.length ||
+      new Set(leads.map(lead => cleanEmail(lead.email))).size !== leads.length) return null;
     if (applicationIds.size !== applications.length || actionIds.size !== followUps.length ||
       followUps.some(action => !applicationIds.has(action.applicationId))) return null;
     return {
@@ -146,6 +178,8 @@ export function parseWorkspace(raw: string): Workspace | null {
       profile: { name: profile.name, targetRole: profile.targetRole, weeklyGoal: profile.weeklyGoal },
       applications,
       followUps,
+      leads,
+      referrals,
     };
   } catch {
     return null;
