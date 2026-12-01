@@ -25,15 +25,17 @@ Set `HUNTER_API_KEY` for mailbox verification. Without it the app checks the ema
 
 ## Gmail and follow-ups
 
-In Google Cloud, enable the Gmail API, configure an OAuth consent screen, and create a **Web application** OAuth client. For localhost, register `http://localhost:3000/api/campaigns/gmail/callback` as an authorized redirect URI. Use the exact origin you access in your browser. Set these server environment variables and restart the app:
+Enable the Gmail API in Google Cloud and create a **Web application** OAuth client. For a new Google Cloud project used by one mailbox owner, [Google's Personal mode setup](https://support.google.com/cloud/answer/15544987) lets that account authorize Gmail without the seven-day test token expiry. Register the exact callback URI for the app origin. Local development uses `http://localhost:3000/api/campaigns/gmail/callback`. Production uses `https://progress-tracker-eight-rose.vercel.app/api/campaigns/gmail/callback`.
+
+Store the following as server environment variables and restart or redeploy the app.
 
 - `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REDIRECT_URI`
 - `SHORTLIST_MAIL_SECRET`, a stable 32+ character secret for encrypting Gmail refresh tokens. When omitted, the app derives a separate encryption key from `NEON_AUTH_COOKIE_SECRET`.
 - `SHORTLIST_SENDER_TIMEZONE` for the 25-email daily cap. The default is `Asia/Kolkata`.
 
-Use **Connect Gmail** in the app. The app requests permission to send and to read thread metadata for reply checks and send reconciliation. A sequence sends three plain-text messages on days 1, 4, and 9, counting from the first send. The worker uses an 8:30–9:30 AM company-local window, waits a random four to nine minutes after each send, and reserves at most one send per company and local calendar day. Follow-ups stay in the same thread and stop when an inbound message is detected. Uncertain sends pause for review.
+Open **Campaigns → Connect Gmail** and approve Gmail sending and read-only access. Shortlist reads campaign thread headers for reply checks and send reconciliation. **Check Gmail** verifies the linked mailbox and checks tracked threads for replies. A sequence sends three plain-text messages on days 1, 4, and 9, counting from the first send. The worker uses an 8:30–9:30 AM company-local window, waits a random four to nine minutes after each send, and reserves at most one send per company and local calendar day. Follow-ups stay in the same thread and stop when an inbound message is detected. Uncertain sends pause for review.
 
-The local or self-hosted server checks campaigns every minute. For a hosted deployment, schedule `GET /api/campaigns/check` every minute with `Authorization: Bearer <CRON_SECRET>`. For push-triggered reply checks, configure an authenticated Google Pub/Sub push subscription to `POST /api/campaigns/push` and set `GMAIL_PUBSUB_TOPIC`, `GMAIL_PUBSUB_SERVICE_ACCOUNT`, and `GMAIL_PUBSUB_AUDIENCE`. Use the Gmail API's supported topic permissions and push JWT authentication. See [Gmail push notifications](https://developers.google.com/workspace/gmail/api/guides/push) and [Pub/Sub push authentication](https://docs.cloud.google.com/pubsub/docs/authenticate-push-subscriptions).
+The local or self-hosted server checks campaigns every minute. For a hosted deployment, set `CRON_SECRET` and schedule `GET /api/campaigns/check` every minute with `Authorization: Bearer <CRON_SECRET>`. Vercel Hobby requires an external scheduler for minute-level delivery. For push-triggered reply checks, configure an authenticated Google Pub/Sub push subscription to `POST /api/campaigns/push` and set `GMAIL_PUBSUB_TOPIC`, `GMAIL_PUBSUB_SERVICE_ACCOUNT`, and `GMAIL_PUBSUB_AUDIENCE`. Use the Gmail API's supported topic permissions and push JWT authentication. See [Gmail push notifications](https://developers.google.com/workspace/gmail/api/guides/push) and [Pub/Sub push authentication](https://docs.cloud.google.com/pubsub/docs/authenticate-push-subscriptions).
 
 ## Job alerts and hosting
 

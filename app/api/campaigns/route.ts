@@ -8,12 +8,14 @@ import type { Draft, ResumeKind } from "../../../lib/campaign-model";
 import { aiAvailable, extractVacancy, makeMessages, publicPage } from "../../../lib/vacancy-import";
 import { cleanEmail } from "../../../lib/outreach";
 import { firstWindow, validZone } from "../../../lib/campaign-schedule";
-import { gmailConfigured, pushTopic } from "../../../lib/gmail";
-import { selectedResume } from "../../../lib/campaign-worker";
+import { gmail, gmailAccess, gmailConfigured, pushTopic } from "../../../lib/gmail";
+import { checkMailboxReplies, selectedResume } from "../../../lib/campaign-worker";
 
 export const maxDuration = 45;
 type Json = Record<string, unknown>;
 const headers = { "Cache-Control": "private, no-store" };
+const hosted = process.env.VERCEL === "1";
+const campaignSchedulerConfigured = !hosted || Boolean(process.env.CRON_SECRET);
 function json(value: unknown, status = 200) { return Response.json(value, { status, headers }); }
 function error(message: string, status = 400) { return json({ error: message }, status); }
 function text(value: unknown, limit: number) { return typeof value === "string" ? value.trim().slice(0, limit) : ""; }
@@ -106,9 +108,13 @@ export async function GET() {
       sql`SELECT id, draft, state, sent_count, next_at, detail, thread_id FROM shortlist.outreach_campaigns
         WHERE user_id = ${user.id} ORDER BY updated_at DESC LIMIT 200`,
       sql`SELECT kind, filename, pitch, portfolio, resume_text <> '' AS has_text FROM shortlist.outreach_resumes WHERE user_id = ${user.id}`,
-      sql`SELECT address FROM shortlist.outreach_mailboxes WHERE user_id = ${user.id}`,
+      sql`SELECT address, COALESCE(watch_until > now(), false) AS watching FROM shortlist.outreach_mailboxes WHERE user_id = ${user.id}`,
     ]);
-    return json({ campaigns, resumes, mailbox: mailbox?.address ?? "", gmailConfigured, aiConfigured: await aiAvailable(), hunterConfigured: Boolean(process.env.HUNTER_API_KEY), gmailPush: Boolean(pushTopic) });
+    return json({
+      campaigns, resumes, mailbox: mailbox?.address ?? "", gmailConfigured,
+      gmailPush: Boolean(pushTopic && process.env.GMAIL_PUBSUB_SERVICE_ACCOUNT && process.env.GMAIL_PUBSUB_AUDIENCE && mailbox?.watching),
+      hosted, campaignSchedulerConfigured, aiConfigured: await aiAvailable(), hunterConfigured: Boolean(process.env.HUNTER_API_KEY),
+    });
   } catch { return error("Could not load your campaigns.", 503); }
 }
 
@@ -153,6 +159,24 @@ export async function POST(request: Request) {
       if (input.ai === true && !await aiAvailable()) return error("The AI provider has no enabled model. Use the local draft or configure an available model.", 503);
       return json(await makeMessages(draft, resume, { pitch: selected?.pitch ?? "", portfolio: selected?.portfolio ?? "" }, user.name, input.ai === true));
     }
+    if (input.action === "check-gmail") {
+      if (!gmailConfigured) return error("Set up Gmail OAuth first.", 503);
+      const [mailbox] = await sql`SELECT address, refresh_secret FROM shortlist.outreach_mailboxes WHERE user_id = ${user.id}`;
+      if (!mailbox) return error("Connect Gmail first.", 409);
+      let access: string;
+      try {
+        access = await gmailAccess(mailbox.refresh_secret);
+        const profile = await gmail<{ emailAddress: string }>(access, "/profile");
+        if (profile.emailAddress?.toLowerCase() !== mailbox.address) {
+          return error("Gmail returned a different mailbox. Reconnect your Gmail account.", 409);
+        }
+      } catch {
+        return error("Could not access your Gmail account. Try again or reconnect Gmail.", 503);
+      }
+      const failed = await checkMailboxReplies(user.id, access, mailbox.address);
+      return json({ failed });
+    }
+
     if (input.action === "disconnect") {
       const [active] = await sql`SELECT 1 FROM shortlist.outreach_campaigns WHERE user_id = ${user.id} AND state = 'active' LIMIT 1`;
       if (active) return error("Stop active sequences before disconnecting this mailbox.", 409);
@@ -178,6 +202,7 @@ export async function POST(request: Request) {
     if (input.action === "launch") {
       if (input.approved !== true) return error("Review and approve the three messages before scheduling.");
       if (!gmailConfigured) return error("Configure Gmail OAuth before scheduling.", 503);
+      if (!campaignSchedulerConfigured) return error("Set up the hosted campaign scheduler before scheduling.", 503);
       const [row] = await sql`SELECT c.draft FROM shortlist.outreach_campaigns c
         JOIN shortlist.outreach_mailboxes m ON m.user_id = c.user_id
         WHERE c.id = ${input.id} AND c.user_id = ${user.id} AND c.state = 'draft'`;

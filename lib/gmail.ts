@@ -2,9 +2,22 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 
 const clientId = process.env.GMAIL_CLIENT_ID || "";
 const clientSecret = process.env.GMAIL_CLIENT_SECRET || "";
-export const redirectUri = process.env.GMAIL_REDIRECT_URI || "";
+const redirectUri = process.env.GMAIL_REDIRECT_URI?.trim() ?? "";
+const callbackPath = "/api/campaigns/gmail/callback";
+
+function parseCallbackUrl(value: string) {
+  try {
+    const url = new URL(value);
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if (url.protocol !== "https:" && !(local && url.protocol === "http:")) return null;
+    if (url.pathname !== callbackPath || url.username || url.password || url.search || url.hash) return null;
+    return url;
+  } catch { return null; }
+}
+
+export const gmailCallback = parseCallbackUrl(redirectUri);
 const secret = process.env.SHORTLIST_MAIL_SECRET || process.env.NEON_AUTH_COOKIE_SECRET || "";
-export const gmailConfigured = Boolean(clientId && clientSecret && redirectUri && secret.length >= 32);
+export const gmailConfigured = Boolean(clientId && clientSecret && gmailCallback && secret.length >= 32);
 export const pushTopic = process.env.GMAIL_PUBSUB_TOPIC || "";
 export const scopes = ["https://www.googleapis.com/auth/gmail.send", "https://www.googleapis.com/auth/gmail.readonly"];
 
@@ -31,7 +44,7 @@ export function oauthRequest(state: string, verifier: string) {
   const challenge = createHash("sha256").update(verifier).digest("base64url");
   return "https://accounts.google.com/o/oauth2/v2/auth?" + new URLSearchParams({
     client_id: clientId, redirect_uri: redirectUri, response_type: "code", access_type: "offline",
-    prompt: "consent", scope: scopes.join(" "), state, code_challenge: challenge, code_challenge_method: "S256",
+    prompt: "select_account consent", scope: scopes.join(" "), state, code_challenge: challenge, code_challenge_method: "S256",
   });
 }
 

@@ -10,7 +10,27 @@ import type { Application } from "../lib/tracker";
 import { Modal } from "./forms";
 import { EmptyState } from "./overview";
 
-type Data = { campaigns: Campaign[]; resumes: ResumeEntry[]; mailbox: string; gmailConfigured: boolean; aiConfigured: boolean; hunterConfigured: boolean; gmailPush: boolean };
+type Data = {
+  campaigns: Campaign[];
+  resumes: ResumeEntry[];
+  mailbox: string;
+  gmailConfigured: boolean;
+  aiConfigured: boolean;
+  hunterConfigured: boolean;
+  gmailPush: boolean;
+  hosted: boolean;
+  campaignSchedulerConfigured: boolean;
+};
+
+const gmailFeedback = new Map([
+  ["connected", "Gmail connected."],
+  ["cancelled", "Gmail connection was cancelled. Select Connect Gmail to try again."],
+  ["expired", "The Gmail connection request expired. Start again from Campaigns."],
+  ["permissions", "Allow both Gmail permissions to send messages and check replies."],
+  ["session", "Sign in to Shortlist again to finish connecting Gmail."],
+  ["mailbox-conflict", "Disconnect the current Gmail account or wait for its current check to finish."],
+  ["mailbox-in-use", "This Gmail address is already connected to another Shortlist workspace."],
+]);
 
 async function request(data?: object | FormData): Promise<any> {
   const form = data instanceof FormData;
@@ -243,9 +263,7 @@ export function Campaigns({ account, signIn, seed, seedEmail, consumeSeed, conta
     const url = new URL(window.location.href);
     const status = url.searchParams.get("gmail");
     if (!status) return;
-    setFeedback(status === "connected" ? "Gmail connected."
-      : status === "mailbox-conflict" ? "Disconnect the current mailbox before using a different Gmail address."
-      : "Gmail connection did not complete. Check the setup and try again.");
+    setFeedback(gmailFeedback.get(status) ?? "Gmail connection did not complete. Check the Google Cloud setup and try again.");
     url.searchParams.delete("gmail");
     window.history.replaceState(null, "", url);
   }, []);
@@ -256,29 +274,49 @@ export function Campaigns({ account, signIn, seed, seedEmail, consumeSeed, conta
     setBusy(true);
     setFeedback("");
     try {
-      await request({ action, id, approved });
+      const result = await request({ action, id, approved });
       setReview(null);
-      setFeedback(action === "launch" ? "Sequence scheduled." : "Campaign updated.");
+      if (action === "check-gmail") {
+        setFeedback(result.failed
+          ? "Gmail is connected. Some campaign threads could not be checked. Try again shortly."
+          : "Gmail is connected. Reply check complete.");
+      } else if (action === "disconnect") {
+        setFeedback("Gmail disconnected from this workspace.");
+      } else {
+        setFeedback(action === "launch" ? "Sequence scheduled." : "Campaign updated.");
+      }
       await refresh();
     } catch (error) { setFeedback(reason(error)); }
     finally { setBusy(false); }
   }
 
-  if (!account) return <section className="panel"><EmptyState heading="Personal campaigns" detail="Sign in to save vacancies, upload résumés, and connect your Gmail mailbox." action={{ label: "Sign in", onClick: signIn }} /></section>;
+  if (!account) return <>
+    {feedback && <p role="status" className="campaign-feedback">{feedback}</p>}
+    <section className="panel"><EmptyState heading="Personal campaigns" detail="Sign in to save vacancies, upload résumés, and connect your Gmail mailbox." action={{ label: "Sign in", onClick: signIn }} /></section>
+  </>;
   if (!data) return <section className="panel"><EmptyState heading={error || "Loading campaigns…"} action={error ? { label: "Retry", onClick: refresh } : undefined} /></section>;
 
   return (
     <>
       <div className="job-controls">
         <section className="panel">
-          <header className="section-head"><div><h2>Gmail sending</h2><p>{data.mailbox || (data.gmailConfigured ? "Connect your personal Gmail account." : "Gmail OAuth needs setup before sequences can send.")}</p></div><Mail size={18} /></header>
+          <header className="section-head"><div><h2>Gmail sending</h2><p>{data.mailbox || (data.gmailConfigured ? "Connect your personal Gmail account." : "Set up Gmail to send campaigns.")}</p></div><Mail size={18} /></header>
           <div className="alert-content">
-            <p className="form-detail">Company-local delivery window 8:30–9:30 AM. Up to 25 emails per day, with a randomized 4–9 minute wait after each send.</p>
-            {data.mailbox && <p className="form-detail">{data.gmailPush ? "Gmail push is configured. Each follow-up also checks its thread before sending." : "Replies are checked every minute and before each follow-up."}</p>}
-            <div className="section-tools">
-              {data.gmailConfigured && <a className="button secondary compact-button" href="/api/campaigns/gmail/connect">{data.mailbox ? "Reconnect Gmail" : "Connect Gmail"}</a>}
-              {data.mailbox && <button className="text-button" disabled={busy} onClick={() => mutate("disconnect")}>Disconnect</button>}
-            </div>
+            {data.gmailConfigured ? <>
+              <p className="form-detail">Shortlist sends from your Gmail address and checks tracked campaign threads for replies.</p>
+              {data.gmailPush && <p className="form-detail">Gmail reply notifications are active.</p>}
+              {data.hosted && <p className="form-detail">{data.campaignSchedulerConfigured
+                ? "Automatic delivery runs when the hosted scheduler checks for due campaigns."
+                : "Hosted delivery needs a campaign scheduler. You can connect Gmail and check for replies here."}</p>}
+              <div className="section-tools">
+                <a className="button secondary compact-button" href="/api/campaigns/gmail/connect">{data.mailbox ? "Reconnect Gmail" : "Connect Gmail"}</a>
+                {data.mailbox && <button className="button secondary compact-button" disabled={busy} onClick={() => mutate("check-gmail")}>Check Gmail</button>}
+                {data.mailbox && <button className="text-button" disabled={busy} onClick={() => mutate("disconnect")}>Disconnect</button>}
+              </div>
+            </> : <>
+              <p className="form-detail">Enable the Gmail API and add a Google OAuth web client to your deployment. Then connect your mailbox here.</p>
+              <a className="text-button" href="https://support.google.com/cloud/answer/15544987" target="_blank" rel="noreferrer">Google OAuth setup <ArrowUpRight size={14} /></a>
+            </>}
           </div>
         </section>
         <section className="panel">
@@ -331,12 +369,13 @@ export function Campaigns({ account, signIn, seed, seedEmail, consumeSeed, conta
           {[["Day 1", review.draft.opening], ["Day 4", review.draft.bump], ["Day 9", review.draft.valueAdd]].map(([label, text]) =>
             <details key={label} open={label === "Day 1"} className="campaign-message"><summary>{label}</summary><p>{text || "Add a message in the draft."}</p></details>)}
           <label className="inline-check"><input type="checkbox" checked={approved} onChange={event => setApproved(event.target.checked)} /> I’ve reviewed the recipient and all three messages</label>
-          {!data.mailbox && <p className="form-detail">Connect Gmail before scheduling.</p>}
+          {!data.gmailConfigured || !data.mailbox ? <p className="form-detail">Connect Gmail before scheduling.</p>
+            : !data.campaignSchedulerConfigured && <p className="form-detail">Configure the hosted campaign scheduler before scheduling.</p>}
           {feedback && <p role="alert" className="inline-error">{feedback}</p>}
         </div>
         <footer className="modal-footer"><div className="modal-buttons">
           <button className="button secondary" onClick={() => setReview(null)}>Back</button>
-          <button className="button primary" disabled={!approved || !data.mailbox || busy} onClick={() => mutate("launch", review.id)}>Schedule sequence</button>
+          <button className="button primary" disabled={!approved || !data.gmailConfigured || !data.mailbox || !data.campaignSchedulerConfigured || busy} onClick={() => mutate("launch", review.id)}>Schedule sequence</button>
         </div></footer>
       </Modal>}
     </>
