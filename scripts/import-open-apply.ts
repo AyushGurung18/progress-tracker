@@ -94,17 +94,24 @@ async function main() {
   }
   const sql = database();
   const known = new Set<string>();
-  let cursor = "";
-  while (true) {
-    const page = await sql`SELECT id, url FROM shortlist.collection_jobs
-      WHERE id>${cursor} AND board_id<>${boardId} ORDER BY id LIMIT 10000` as { id: string; url: string }[];
-    for (const row of page) {
-      const url = listingUrl(row.url);
-      if (url) known.add(identity(url));
+  const boundaries = ["", "4", "8", "c", ""];
+  await Promise.all(boundaries.slice(0, -1).map(async (lower, index) => {
+    const upper = boundaries[index + 1];
+    let cursor: string | null = null;
+    while (true) {
+      const page = await sql`SELECT id, url FROM shortlist.collection_jobs
+        WHERE id >= ${lower} AND (${upper} = '' OR id < ${upper})
+          AND (${cursor}::text IS NULL OR id > ${cursor}) AND board_id <> ${boardId}
+        ORDER BY id LIMIT 10000` as { id: string; url: string }[];
+      for (const row of page) {
+        const url = listingUrl(row.url);
+        if (url) known.add(identity(url));
+      }
+      if (page.length < 10000) return;
+      cursor = page[page.length - 1].id;
     }
-    if (page.length < 10000) break;
-    cursor = page.at(-1)!.id;
-  }
+  }));
+  console.log(JSON.stringify({ source, snapshot, existingListingKeys: known.size }));
   const run = randomUUID();
   const [, , tasks] = await sql.transaction([
     sql`INSERT INTO shortlist.collection_boards(id,provider,slug,company,enabled)
