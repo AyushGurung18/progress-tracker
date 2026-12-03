@@ -13,16 +13,25 @@ export function Referrals({ saved, open, prepare }: {
   saved: Referral[]; open: (target: ReferralTarget) => void; prepare: () => Promise<boolean>;
 }) {
   const [filter, setFilter] = useState("all");
+  const [query, setQuery] = useState("");
+  const [profilesOnly, setProfilesOnly] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [notice, setNotice] = useState("");
   const byId = new Map(saved.map(referral => [referral.id, referral]));
   const targets = [...new Map([...auditedReferrals, ...saved].map(target => [target.id, target])).values()];
-  const show = targets.filter(target => filter === "all" || byId.get(target.id)?.stage === filter);
+  const search = query.trim().toLowerCase();
+  const show = targets.map(target => ({ target, route: referralRoute(target), draft: byId.get(target.id) })).filter(({ target, route, draft }) => {
+    const text = [target.company, target.role, target.location, draft?.name, route?.name, route?.title].filter(Boolean).join(" ").toLowerCase();
+    return (filter === "all" || draft?.stage === filter) && (!profilesOnly || Boolean(route?.profile)) && text.includes(search);
+  });
+  const profiles = new Set(auditedReferrals.map(target => referralRoute(target)?.profile).filter(Boolean)).size;
   return <section className="panel">
     <header className="section-head">
-      <div><h2>Referrals</h2><p>{auditedReferrals.length} hiring routes reviewed through 3 December 2026. Track the introductions and requests you prepare.</p></div>
+      <div><h2>Referrals</h2><p>{profiles} public profiles across {auditedReferrals.length} hiring routes. Track your introductions and requests.</p></div>
     </header>
     <div className="table-toolbar">
+      <label className="search-field"><span className="sr-only">Search referral leads</span><input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Company, role, or person" /></label>
+      <label className="collection-seniority"><input type="checkbox" checked={profilesOnly} onChange={event => setProfilesOnly(event.target.checked)} /> With public profile</label>
       <select className="stage-filter" value={filter} aria-label="Referral stage filter" onChange={event => setFilter(event.target.value)}>
         <option value="all">All referral leads</option>
         {referralStages.map(stage => <option key={stage}>{stage}</option>)}
@@ -35,21 +44,21 @@ export function Referrals({ saved, open, prepare }: {
       }}>Save reviewed drafts</button>
     </div>
     {notice && <p role="status" className="campaign-feedback">{notice}</p>}
-    {!show.length && <EmptyState heading="No referrals in this stage" />}
-    {show.map(target => {
-      const draft = byId.get(target.id);
-      const route = referralRoute(target);
+    {!show.length && <EmptyState heading="No matching referral leads" />}
+    {show.map(({ target, route, draft }) => {
       return <article key={target.id} className="catalog-row">
         <div>
           <h3>{target.company}{target.role ? " · " + target.role : ""}</h3>
           {target.location && <p>{target.location}</p>}
-          {route && <p><a href={route.source} target="_blank" rel="noreferrer">{[route.name, route.title].filter(Boolean).join(" · ") || route.label} <ArrowUpRight size={13} /></a></p>}
+          {route && <p><a href={route.profile ?? route.source} target="_blank" rel="noreferrer">{[route.name, route.title].filter(Boolean).join(" · ") || route.label} <ArrowUpRight size={13} /></a></p>}
+          {route?.profile && route.profile !== route.source && <p><a href={route.source} target="_blank" rel="noreferrer">Contact evidence <ArrowUpRight size={13} /></a></p>}
+          {route && !route.applyOnly && target.url && target.url !== route.source && <p><a href={target.url} target="_blank" rel="noreferrer">Vacancy <ArrowUpRight size={13} /></a></p>}
           {route?.note && <p>{route.note}</p>}
         </div>
         <div className="campaign-actions">
           <span className="stage-badge saved">{draft?.stage ?? (route?.applyOnly ? "Careers form only" : "Ready to prepare")}</span>
           {route?.applyOnly
-            ? <a className="button secondary compact-button" href={route.source} target="_blank" rel="noreferrer">Open careers form <ArrowUpRight size={14} /></a>
+            ? <a className="button secondary compact-button" href={route.applyUrl ?? route.source} target="_blank" rel="noreferrer">Open careers form <ArrowUpRight size={14} /></a>
             : <button className="button secondary compact-button" onClick={() => open(target)}><Users size={15} />{draft ? "Open referral" : "Prepare referral"}</button>}
         </div>
       </article>;
@@ -73,7 +82,7 @@ export function ReferralEditor({ target, draft, candidate, sender, close, save }
   return <Modal title="Prepare referral" description={[target.company, target.role, target.location].filter(Boolean).join(" · ")} close={close}>
     {route?.applyOnly ? <div className="form-body">
       <p>{route.note}</p>
-      <a className="text-button" href={route.source} target="_blank" rel="noreferrer">Open careers form <ArrowUpRight size={14} /></a>
+      <a className="text-button" href={route.applyUrl ?? route.source} target="_blank" rel="noreferrer">Open careers form <ArrowUpRight size={14} /></a>
     </div> : <form onSubmit={async event => {
       event.preventDefault();
       const profile = source.trim();

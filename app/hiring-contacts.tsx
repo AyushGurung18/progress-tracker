@@ -28,7 +28,7 @@ export function HiringContacts({ save, draft, refer }: {
         const vacancyUrl = contact.vacancyUrl ?? contact.url;
         const target = { ...referralTarget(contact.company, contact.vacancy, vacancyUrl, contact.location), hook: contact.hook };
         const route = referralRoute(target);
-        const applicationUrl = route?.applyOnly ? route.source : contact.applyOnly ? vacancyUrl : "";
+        const applicationUrl = route?.applyOnly ? route.applyUrl ?? route.source : contact.applyOnly ? vacancyUrl : "";
         const subject = contact.subject ?? contact.vacancy + " application";
         const greeting = contact.name && !email ? "Hi " + contact.name.split(" ")[0] + "," : "Hello,";
         const body = [
@@ -40,8 +40,9 @@ export function HiringContacts({ save, draft, refer }: {
           <div>
             <h3>{contact.company} · {contact.vacancy}</h3>
             <p>{contact.location}</p>
-            <p>{[contact.name, contact.role, email].filter(Boolean).join(" · ")}</p>
+            <p>{[route?.name ?? contact.name, route?.title ?? contact.role, email].filter(Boolean).join(" · ")}</p>
             {contact.note && <p>{contact.note}</p>}
+            {route?.profile && route.profile !== contact.url && <p><a href={route.profile} target="_blank" rel="noreferrer">LinkedIn profile <ArrowUpRight size={13} /></a></p>}
             {vacancyUrl !== contact.url && !applicationUrl && <p><a href={vacancyUrl} target="_blank" rel="noreferrer">Vacancy <ArrowUpRight size={13} /></a></p>}
             <p>{applicationUrl === contact.url ? contact.source
               : <a href={contact.url} target="_blank" rel="noreferrer">{contact.source} <ArrowUpRight size={13} /></a>}</p>
