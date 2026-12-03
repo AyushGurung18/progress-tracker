@@ -66,3 +66,10 @@ node --env-file=.env.local --import tsx scripts/import-open-apply.ts vacancies.n
 ```
 
 The import keeps up to 200,000 unique posting links from the snapshot’s most recent 30 days, with NCR, India, India-eligible remote, and software roles first. It publishes the imported rows after the run finishes. Employer descriptions remain on the source sites.
+
+To supplement the catalog with the public [Stapply snapshot](https://data.stapply.ai/), export using its published snapshot date. DuckDB can read the Parquet feed remotely. For a downloaded copy of the same snapshot, append `--parquet all.parquet`. The export keeps dated postings checked by the source within four days of the snapshot and prioritizes Delhi NCR and India before overseas technical roles. The import deduplicates against the existing catalog.
+
+```bash
+python scripts/stapply-snapshot.py stapply.ndjson 2026-12-02
+node --env-file=.env.local --import tsx scripts/import-open-apply.ts stapply.ndjson 2026-12-02 stapply
+```

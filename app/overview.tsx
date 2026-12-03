@@ -152,7 +152,7 @@ function Pipeline({ applications }: { applications: Application[] }) {
   );
 }
 
-type VacancyTotals = { vacancies: number; ncr_open: number; india_open: number; remote_india_open: number };
+type VacancyTotals = { vacancies: number; published_30: number; ncr_open: number; india_open: number; remote_india_open: number };
 
 const vacancyStats = [
   { key: "vacancies", label: "Open vacancies", icon: Database },
@@ -197,7 +197,9 @@ export function VacancyOverview({ browse }: { browse: () => void }) {
   return (
     <section aria-labelledby="vacancy-overview-heading">
       <header className="section-head overview-section-heading">
-        <h2 id="vacancy-overview-heading">Vacancy catalog</h2>
+        <div><h2 id="vacancy-overview-heading">Vacancy catalog</h2>
+          {totals && Number.isFinite(totals.published_30) && <p>{number.format(totals.published_30)} listings published in the last 30 days</p>}
+        </div>
         <button className="text-button" onClick={browse}>Browse vacancies <ArrowRight size={16} /></button>
       </header>
       {unavailable && <p className="form-detail" role="status">Could not refresh vacancy totals.</p>}

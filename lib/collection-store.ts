@@ -36,7 +36,7 @@ export async function queueCollection(curatedOnly = false, ncrOnly = false, expa
       ON CONFLICT (id) DO UPDATE SET company = excluded.company RETURNING shortlist.collection_boards.id`,
     sql`INSERT INTO shortlist.collection_tasks (run_id, board_id)
       SELECT ${id}::uuid, b.id FROM shortlist.collection_boards b
-      WHERE b.enabled AND b.provider NOT IN ('employer','openapply') AND (${!curatedOnly} OR b.provider='curated')
+      WHERE b.enabled AND b.provider NOT IN ('employer','openapply','stapply') AND (${!curatedOnly} OR b.provider='curated')
         AND (${!ncrOnly} OR b.provider='smartrecruiters' OR b.id=ANY(${regionalIds}::text[]))
         AND (${!expandedOnly} OR b.provider='curated' OR b.id=ANY(${expandedIds}::text[]))
         AND EXISTS (SELECT 1 FROM shortlist.collection_runs WHERE id = ${id}::uuid)`,
@@ -142,6 +142,7 @@ export async function collectionStatus(runId?: string) {
       FROM shortlist.collection_runs r LEFT JOIN shortlist.collection_tasks t ON r.id=t.run_id
       GROUP BY r.id ORDER BY r.created_at DESC LIMIT 5`,
     sql`SELECT count(*)::int AS vacancies, (count(*) FILTER (WHERE matched))::int AS matches,
+      count(*) FILTER (WHERE date_label='Published' AND source_date BETWEEN now()-interval '30 days' AND now())::int AS published_30,
       (count(*) FILTER (WHERE email <> ''))::int AS with_email,
       (count(*) FILTER (WHERE matched AND email <> ''))::int AS matches_with_email,
       count(DISTINCT NULLIF(email,''))::int AS inboxes,

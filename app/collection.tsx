@@ -12,7 +12,7 @@ import { Referrals } from "./referrals";
 import { referralTarget } from "../lib/referrals";
 import type { Referral, ReferralTarget } from "../lib/referrals";
 
-type Totals = { vacancies: number; matches: number; with_email: number; matches_with_email: number; inboxes: number; ncr_open: number; ncr_published_30: number; ncr_software_published_30: number; india_open: number; remote_india_open: number; sponsored_open: number };
+type Totals = { vacancies: number; published_30: number; matches: number; with_email: number; matches_with_email: number; inboxes: number; ncr_open: number; ncr_published_30: number; ncr_software_published_30: number; india_open: number; remote_india_open: number; sponsored_open: number };
 type Run = { id: string; created_at: string; finished_at: string | null; last_progress_at: string; total: number; queued: number; fetching: number; saving: number; done: number; failed: number };
 type Task = { board_id: string; company: string; provider: string; stage: "queued" | "fetching" | "saving" | "done" | "failed"; listed: number; matched: number; with_email: number; detail: string };
 type Status = { totals: Totals; runs: Run[]; sources: Task[] };
@@ -54,6 +54,7 @@ function RunPanel({ status, runId, selectRun, start, busy }: {
   const [scanRegion, setScanRegion] = useState<ScanScope>("ncr");
   const sources = status.sources.filter(source => filter === "all" || source.stage === filter);
   const settled = run ? run.done + run.failed : 0;
+  const bulk = status.sources.find(source => source.provider === "openapply" || source.provider === "stapply");
   return (
     <section className="panel collection-run">
       <header className="section-head">
@@ -80,7 +81,7 @@ function RunPanel({ status, runId, selectRun, start, busy }: {
             </select>
           </div>
           <progress className="goal-progress" aria-label="Completed or failed sources" max={run.total || 1} value={settled} />
-          <p className="form-detail">{settled} of {run.total} sources processed</p>
+          <p className="form-detail">{settled} of {run.total} sources processed{bulk && " · " + bulk.detail + " · " + count.format(bulk.listed) + " listings " + (run.finished_at ? "imported" : "processed")}</p>
           <div className="collection-stages">
             {stages.map(([value, label]) => <button key={value} className="button secondary compact-button" aria-pressed={filter === value} onClick={() => {
               setFilter(filter === value ? "all" : value);
@@ -191,6 +192,7 @@ function Catalog({ applications, revision, save, prepare, refer }: {
               job.remote_status === "india" ? "Remote from India" : job.remote_status === "restricted" ? "Location restricted" : "Check remote eligibility"
             }</span></p>}
             {job.provider === "openapply" && <p>Source <a href="https://huggingface.co/datasets/edwarddgao/open-apply-jobs" target="_blank" rel="noreferrer">Open-Apply Jobs snapshot</a></p>}
+            {job.provider === "stapply" && <p>Source <a href="https://data.stapply.ai/" target="_blank" rel="noreferrer">Stapply Jobs snapshot</a></p>}
             {job.provider === "himalayas" && <p>Source <a href="https://himalayas.app" target="_blank" rel="noreferrer">Himalayas</a></p>}
             {job.provider === "remoteok" && <p>Source <a href="https://remoteok.com" target="_blank" rel="noreferrer">Remote OK</a></p>}
             {job.provider === "arbeitnow" && <p>Source <a href={job.board === "arbeitnow:uk" ? "https://www.arbeitnow.co.uk" : "https://www.arbeitnow.com"} target="_blank" rel="noreferrer">Arbeitnow</a></p>}
@@ -338,7 +340,9 @@ export function Collection({ applications, account, signIn, save, prepare, draft
         ].map(([label, value]) => <div className="panel stat-card" key={label}><dt>{label}</dt><dd>{count.format(Number(value))}</dd></div>)}
       </dl>
       <RunPanel status={status} runId={runId} selectRun={setRunId} start={start} busy={busy} />
-      <div className="section-tools collection-source-actions"><span className="count-pill">{count.format(status.totals.vacancies)} vacancies across all locations</span><button className="button secondary compact-button" onClick={() => {
+      <div className="section-tools collection-source-actions"><span className="count-pill">{count.format(status.totals.vacancies)} vacancies across all locations</span>
+        {Number.isFinite(status.totals.published_30) && <span className="count-pill">{count.format(status.totals.published_30)} published in the last 30 days</span>}
+        <button className="button secondary compact-button" onClick={() => {
         if (!account) signIn();
         else { setAdding(true); setSourceError(""); }
       }}>Add career boards</button></div>

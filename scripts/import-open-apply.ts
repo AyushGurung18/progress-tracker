@@ -7,13 +7,12 @@ import { indiaEligibility, indiaLocation, remoteLocation, technicalTitle } from 
 
 type SnapshotRow = {
   id: string; source_slug: string; title: string; apply_url: string;
-  location: string | null; remote: boolean; published: string;
+  location: string | null; remote: boolean; published: string; company?: string; country?: string;
 };
 
-const boardId = "openapply:snapshot";
 const batchSize = 2000;
 const maxRows = 200_000;
-const builderLabel = "Open-Apply Jobs";
+const snapshotSources = { openapply: "Open-Apply Jobs", stapply: "Stapply Jobs" } as const;
 const companyNames = new Map([...collectionSources, ...ncrBoards].map(x => [x.slug.toLowerCase(), x.company]));
 const indianPlace = new RegExp(indiaLocation.replace("[[:space:]]", "\\s"), "i");
 const eligible = new RegExp(indiaEligibility.replace("[[:space:]]", "\\s"), "i");
@@ -52,6 +51,7 @@ function identity(url: URL) {
 }
 
 function companyName(record: SnapshotRow) {
+  if (record.company?.trim()) return record.company.trim().slice(0, 120);
   const slug = record.source_slug?.trim() ?? "";
   const known = companyNames.get(slug.toLowerCase());
   if (known) return known;
@@ -69,10 +69,12 @@ function listing(row: SnapshotRow, known: Set<string>, seen: Set<string>) {
   const company = companyName(row);
   const title = row.title.trim().slice(0, 160);
   if (!company || !title) return;
-  const place = row.location?.trim() ?? "";
+  const originalPlace = row.location?.trim() ?? "";
+  const place = row.country === "IN" && !indianPlace.test(originalPlace)
+    ? [originalPlace, "India"].filter(Boolean).join(" · ") : originalPlace;
   const india = indianPlace.test(place);
-  const remote = row.remote || remoteWord.test(place);
-  const fromIndia = remote && eligible.test(place) && !/(except|excluding|only outside)/i.test(place);
+  const remote = (row.remote || remoteWord.test(place)) && !/\bhybrid\b/i.test(place);
+  const fromIndia = remote && (row.country === "IN" || eligible.test(place)) && !/(except|excluding|only outside)/i.test(place);
   const location = (remote && !remoteWord.test(place) ? ["Remote", place].filter(Boolean).join(" · ") : place).slice(0, 350);
   seen.add(key);
   return {
@@ -84,17 +86,29 @@ function listing(row: SnapshotRow, known: Set<string>, seen: Set<string>) {
 }
 
 async function main() {
-  const [path, snapshot] = process.argv.slice(2);
+  const [path, snapshot, source = "openapply"] = process.argv.slice(2);
+  if (source !== "openapply" && source !== "stapply") throw new Error("Choose openapply or stapply as the snapshot source.");
+  const boardId = source + ":snapshot";
   if (!path || !snapshot || !/^\d{4}-\d{2}-\d{2}$/.test(snapshot) || !Number.isFinite(Date.parse(snapshot))) {
     throw new Error("Pass the exported NDJSON path and snapshot date (YYYY-MM-DD).");
   }
   const sql = database();
-  const existing = await sql`SELECT url FROM shortlist.collection_jobs WHERE board_id<>${boardId}`;
-  const known = new Set(existing.map(row => listingUrl(row.url)).filter((url): url is URL => Boolean(url)).map(identity));
+  const known = new Set<string>();
+  let cursor = "";
+  while (true) {
+    const page = await sql`SELECT id, url FROM shortlist.collection_jobs
+      WHERE id>${cursor} AND board_id<>${boardId} ORDER BY id LIMIT 10000` as { id: string; url: string }[];
+    for (const row of page) {
+      const url = listingUrl(row.url);
+      if (url) known.add(identity(url));
+    }
+    if (page.length < 10000) break;
+    cursor = page.at(-1)!.id;
+  }
   const run = randomUUID();
   const [, , tasks] = await sql.transaction([
     sql`INSERT INTO shortlist.collection_boards(id,provider,slug,company,enabled)
-      VALUES (${boardId},'openapply','snapshot',${builderLabel},false)
+      VALUES (${boardId},${source},'snapshot',${snapshotSources[source]},false)
       ON CONFLICT (id) DO NOTHING`,
     sql`INSERT INTO shortlist.collection_runs(id) VALUES (${run}::uuid) ON CONFLICT DO NOTHING`,
     sql`INSERT INTO shortlist.collection_tasks(run_id,board_id,stage,detail,lease_until)
@@ -102,14 +116,15 @@ async function main() {
       WHERE EXISTS (SELECT 1 FROM shortlist.collection_runs WHERE id=${run}::uuid) RETURNING run_id`,
   ]);
   if (!tasks.length) throw new Error("A collection scan is already running.");
+  console.log(JSON.stringify({ source, snapshot, run }));
   const seen = new Set<string>();
   let saved = 0;
   let matches = 0;
   const batch: NonNullable<ReturnType<typeof listing>>[] = [];
   async function saveBatch() {
     if (!batch.length) return;
-    const [rows] = await sql.transaction([
-      sql`INSERT INTO shortlist.collection_jobs
+    const [progress] = await sql`WITH stored AS (
+      INSERT INTO shortlist.collection_jobs
           (id,board_id,company,title,location,url,source_date,date_label,source_run,sort_at,matched,market,remote_status,open)
         SELECT j.id,${boardId},j.company,j.title,j.location,j.url,j.source_date,'Published',${run}::uuid,
           j.source_date,j.matched,j.market,j.remote_status,false
@@ -120,12 +135,16 @@ async function main() {
           source_date=excluded.source_date,source_run=excluded.source_run,sort_at=excluded.sort_at,
           matched=excluded.matched,market=excluded.market,remote_status=excluded.remote_status
         WHERE shortlist.collection_jobs.board_id=${boardId}
-        RETURNING matched`,
-      sql`UPDATE shortlist.collection_tasks SET updated_at=now(),lease_until=now()+interval '15 minutes'
-          WHERE run_id=${run}::uuid AND board_id=${boardId}`,
-    ]);
-    saved += rows.length;
-    matches += rows.filter(row => row.matched).length;
+        RETURNING matched
+      ), batch AS (
+        SELECT count(*)::int AS listed, count(*) FILTER (WHERE matched)::int AS matched FROM stored
+      )
+      UPDATE shortlist.collection_tasks AS task SET updated_at=now(),lease_until=now()+interval '15 minutes',
+        listed=task.listed+batch.listed, matched=task.matched+batch.matched
+      FROM batch WHERE run_id=${run}::uuid AND board_id=${boardId}
+      RETURNING task.listed, task.matched`;
+    saved = progress.listed;
+    matches = progress.matched;
     batch.length = 0;
     if (saved % 20_000 === 0 || saved >= maxRows) console.log(JSON.stringify({ saved, maxRows }));
   }
@@ -144,14 +163,17 @@ async function main() {
     } finally { lines.close(); }
     await saveBatch();
     if (!saved) throw new Error("The snapshot contained no importable rows.");
-    await sql.transaction([
+    const [, , , [added]] = await sql.transaction([
       sql`UPDATE shortlist.collection_jobs SET open=(source_run=${run}::uuid)
         WHERE board_id=${boardId} AND open IS DISTINCT FROM (source_run=${run}::uuid)`,
       sql`UPDATE shortlist.collection_tasks SET stage='done',listed=${saved},matched=${matches},updated_at=now(),lease_until=NULL
         WHERE run_id=${run}::uuid AND board_id=${boardId}`,
       sql`UPDATE shortlist.collection_runs SET finished_at=now() WHERE id=${run}::uuid`,
+      sql`SELECT count(*)::int AS count FROM shortlist.collection_jobs j
+        JOIN shortlist.collection_runs r ON r.id=j.source_run
+        WHERE r.id=${run}::uuid AND j.first_seen >= r.created_at`,
     ]);
-    console.log(JSON.stringify({ snapshot, saved, matches, run }));
+    console.log(JSON.stringify({ source, snapshot, saved, matches, newToCatalog: added.count, run }));
   } catch (error) {
     await sql.transaction([
       sql`UPDATE shortlist.collection_tasks SET stage='failed',detail='Snapshot import interrupted',lease_until=NULL,updated_at=now()
@@ -163,6 +185,6 @@ async function main() {
 }
 
 void main().catch(error => {
-  console.error("Open-Apply snapshot import failed.", error instanceof Error ? error.message : error);
+  console.error("Vacancy snapshot import failed.", error instanceof Error ? error.message : error);
   process.exitCode = 1;
 });
