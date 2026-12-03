@@ -356,7 +356,7 @@ export function Collection({ applications, account, signIn, save, prepare, draft
     {view === "catalog"
       ? <Catalog applications={applications} revision={status?.runs.find(run => run.finished_at)?.id} save={save} prepare={prepare} refer={refer} />
       : view === "contacts" ? <HiringContacts save={save} draft={draft} refer={refer} />
-      : view === "referrals" ? <Referrals saved={referrals} open={refer} prepare={prepareReferrals} /> : <OutreachProgress account={account} signIn={signIn} />}
+      : view === "referrals" ? <Referrals saved={referrals} open={refer} prepare={prepareReferrals} account={account} /> : <OutreachProgress account={account} signIn={signIn} />}
     {adding && <Modal title="Add career boards" description="CSV-style input with one company and public Greenhouse, Ashby, Lever, or SmartRecruiters board URL per line." close={() => setAdding(false)}>
       <form onSubmit={async event => {
         event.preventDefault();

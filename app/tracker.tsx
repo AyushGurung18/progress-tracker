@@ -22,6 +22,7 @@ import { ReferralEditor } from "./referrals";
 import { auditedReferrals, reviewedDrafts } from "../lib/referral-audit";
 import { referralTarget } from "../lib/referrals";
 import type { Referral, ReferralTarget } from "../lib/referrals";
+import type { ReferralProfile } from "../lib/referral-profiles";
 import { LeadEditor, Leads, OutreachDraft } from "./leads";
 import { cleanEmail } from "../lib/outreach";
 import type { Lead, LeadFields } from "../lib/outreach";
@@ -40,7 +41,7 @@ const screens = [
 
 type Screen = typeof screens[number]["id"];
 type Editor =
-  | { type: "referral"; target: ReferralTarget; lead?: Lead }
+  | { type: "referral"; target: ReferralTarget; lead?: Lead; profile?: ReferralProfile }
   | { type: "application"; application?: Application }
   | { type: "follow-up"; action?: FollowUp; applicationId?: string }
   | { type: "lead"; lead?: Lead }
@@ -605,7 +606,12 @@ export default function Tracker({ cloudEnabled, account }: {
       </div>
 
       {editor?.type === "referral" && <ReferralEditor key={editor.target.id} target={editor.target}
-        draft={referrals.find(item => item.id === editor.target.id)} candidate={editor.lead}
+        draft={referrals.find(item => item.id === editor.target.id)} candidate={editor.lead} profile={editor.profile}
+        chooseProfile={account ? profile => {
+          const suffix = "|profile:" + profile.profile_url;
+          const vacancyId = editor.target.id.split("|profile:")[0].slice(0, 2048 - suffix.length);
+          setEditor({ type: "referral", target: { ...editor.target, id: vacancyId + suffix }, profile });
+        } : undefined}
         sender={name} close={close} save={saveReferral} />}
       {editor?.type === "application" && <ApplicationForm
         key={editor.application?.id ?? "add-application"} application={editor.application} today={today}
