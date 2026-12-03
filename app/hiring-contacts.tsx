@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ArrowUpRight, Bookmark, Clipboard, Mail } from "lucide-react";
-import { hiringContacts } from "../lib/hiring-contacts";
+import { communityHiringSources, hiringContacts, recentHiringContacts } from "../lib/hiring-contacts";
 import type { Job } from "../lib/job-search";
 import { emptyLead } from "../lib/outreach";
 import type { LeadFields } from "../lib/outreach";
@@ -17,56 +17,70 @@ export function HiringContacts({ save, draft, refer }: {
 }) {
   const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState("");
-  return <section className="panel">
-    <header className="section-head">
-      <div><h2>Hiring contacts</h2><p>Public hiring posts and application contacts checked on 1 December 2026.</p></div>
-    </header>
-    {feedback && <p role="status" className="campaign-feedback">{feedback}</p>}
-    {hiringContacts.map(contact => {
-      const email = contact.email ?? "";
-      const vacancyUrl = contact.vacancyUrl ?? contact.url;
-      const target = { ...referralTarget(contact.company, contact.vacancy, vacancyUrl, contact.location), hook: contact.hook };
-      const route = referralRoute(target);
-      const subject = contact.vacancy + " application";
-      const greeting = contact.name ? "Hi " + contact.name.split(" ")[0] + "," : "Hello,";
-      const body = [
-        greeting, contact.hook,
-        "I’d be happy to share my résumé and a relevant project. Would you be open to a brief conversation?",
-        "Thanks,\nAyush Gurung",
-      ].join("\n\n");
-      return <article className="catalog-row" key={contact.url}>
-        <div>
-          <h3>{contact.company} · {contact.vacancy}</h3>
-          <p>{contact.location}</p>
-          <p>{[contact.name, contact.role, email].filter(Boolean).join(" · ")}</p>
-          {vacancyUrl !== contact.url && <p><a href={vacancyUrl} target="_blank" rel="noreferrer">Vacancy <ArrowUpRight size={13} /></a></p>}
-          <p><a href={contact.url} target="_blank" rel="noreferrer">{contact.source} <ArrowUpRight size={13} /></a></p>
-        </div>
-        <div className="campaign-actions">
-          <button className="button secondary compact-button" disabled={Boolean(busy)} onClick={async () => {
-            setBusy(contact.url);
-            try {
-              await save({ id: vacancyUrl, board: "hiring-contact", company: contact.company, title: contact.vacancy,
-                location: contact.location, locationSearch: contact.location, date: "", dateLabel: "Updated", url: vacancyUrl });
-            } finally { setBusy(""); }
-          }}><Bookmark size={15} /> Save vacancy</button>
-          {route?.applyOnly ? <a className="button secondary compact-button" href={route.source} target="_blank" rel="noreferrer">Open careers form <ArrowUpRight size={14} /></a>
-            : <button className="button secondary compact-button" onClick={() => refer(target)}>Prepare referral</button>}
-          {!route?.applyOnly && (email ? <button className="button secondary compact-button" disabled={Boolean(busy)} onClick={async () => {
-            setBusy(contact.url);
-            try {
-              await draft({ ...emptyLead("Job outreach"), name: contact.name, role: contact.role, company: contact.company,
-                email, source: contact.url, notes: contact.vacancy + " · " + contact.location, subject, message: body });
-            } finally { setBusy(""); }
-          }}><Mail size={15} /> Save lead and draft</button>
-            : <button className="button secondary compact-button" onClick={async () => {
+  return <>
+    <section className="panel">
+      <header className="section-head">
+        <div><h2>Hiring contacts</h2><p>Latest public hiring leads checked on 3 December 2026.</p></div>
+      </header>
+      {feedback && <p role="status" className="campaign-feedback">{feedback}</p>}
+      {[...recentHiringContacts, ...hiringContacts].map(contact => {
+        const email = contact.email ?? "";
+        const vacancyUrl = contact.vacancyUrl ?? contact.url;
+        const target = { ...referralTarget(contact.company, contact.vacancy, vacancyUrl, contact.location), hook: contact.hook };
+        const route = referralRoute(target);
+        const applicationUrl = route?.applyOnly ? route.source : contact.applyOnly ? vacancyUrl : "";
+        const subject = contact.subject ?? contact.vacancy + " application";
+        const greeting = contact.name && !email ? "Hi " + contact.name.split(" ")[0] + "," : "Hello,";
+        const body = [
+          greeting, contact.hook,
+          "I’d be happy to share my résumé and a relevant project. Would you be open to a brief conversation?",
+          "Thanks,\nAyush Gurung",
+        ].join("\n\n");
+        return <article className="catalog-row" key={vacancyUrl}>
+          <div>
+            <h3>{contact.company} · {contact.vacancy}</h3>
+            <p>{contact.location}</p>
+            <p>{[contact.name, contact.role, email].filter(Boolean).join(" · ")}</p>
+            {contact.note && <p>{contact.note}</p>}
+            {vacancyUrl !== contact.url && !applicationUrl && <p><a href={vacancyUrl} target="_blank" rel="noreferrer">Vacancy <ArrowUpRight size={13} /></a></p>}
+            <p>{applicationUrl === contact.url ? contact.source
+              : <a href={contact.url} target="_blank" rel="noreferrer">{contact.source} <ArrowUpRight size={13} /></a>}</p>
+          </div>
+          <div className="campaign-actions">
+            <button className="button secondary compact-button" disabled={Boolean(busy)} onClick={async () => {
+              setBusy(contact.url);
               try {
-                await navigator.clipboard.writeText(body);
-                setFeedback("Introduction copied for " + contact.company + ".");
-              } catch { setFeedback("Could not copy the introduction."); }
-            }}><Clipboard size={15} /> Copy introduction</button>)}
+                await save({ id: vacancyUrl, board: "hiring-contact", company: contact.company, title: contact.vacancy,
+                  location: contact.location, locationSearch: contact.location, date: "", dateLabel: "Updated", url: vacancyUrl });
+              } finally { setBusy(""); }
+            }}><Bookmark size={15} /> Save vacancy</button>
+            {applicationUrl ? <a className="button secondary compact-button" href={applicationUrl} target="_blank" rel="noreferrer">Open application <ArrowUpRight size={14} /></a>
+              : <button className="button secondary compact-button" onClick={() => refer(target)}>Prepare referral</button>}
+            {!applicationUrl && (email ? <button className="button secondary compact-button" disabled={Boolean(busy)} onClick={async () => {
+              setBusy(contact.url);
+              try {
+                await draft({ ...emptyLead("Job outreach"), name: contact.name, role: contact.role, company: contact.company,
+                  email, source: contact.url, notes: [contact.vacancy, contact.location, contact.note].filter(Boolean).join(" · "), subject, message: body });
+              } finally { setBusy(""); }
+            }}><Mail size={15} /> Save lead and draft</button>
+              : <button className="button secondary compact-button" onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(body);
+                  setFeedback("Introduction copied for " + contact.company + ".");
+                } catch { setFeedback("Could not copy the introduction."); }
+              }}><Clipboard size={15} /> Copy introduction</button>)}
+          </div>
+        </article>;
+      })}
+    </section>
+    <section className="panel">
+      <header className="section-head"><div><h2>Reddit leads to check</h2><p>Community threads and leads awaiting employer or eligibility confirmation.</p></div></header>
+      {communityHiringSources.map(source => <article className="catalog-row" key={source.url}>
+        <div>
+          <h3><a href={source.url} target="_blank" rel="noreferrer">{source.title} <ArrowUpRight size={14} /></a></h3>
+          <p>{source.note}</p>
         </div>
-      </article>;
-    })}
-  </section>;
+      </article>)}
+    </section>
+  </>;
 }

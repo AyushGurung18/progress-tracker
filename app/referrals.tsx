@@ -20,7 +20,7 @@ export function Referrals({ saved, open, prepare }: {
   const show = targets.filter(target => filter === "all" || byId.get(target.id)?.stage === filter);
   return <section className="panel">
     <header className="section-head">
-      <div><h2>Referrals</h2><p>{auditedReferrals.length} hiring routes reviewed on 1 December 2026. Track the introductions and requests you prepare.</p></div>
+      <div><h2>Referrals</h2><p>{auditedReferrals.length} hiring routes reviewed through 3 December 2026. Track the introductions and requests you prepare.</p></div>
     </header>
     <div className="table-toolbar">
       <select className="stage-filter" value={filter} aria-label="Referral stage filter" onChange={event => setFilter(event.target.value)}>

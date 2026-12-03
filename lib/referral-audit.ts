@@ -1,5 +1,5 @@
 import { curatedSources } from "./collection-sources";
-import { hiringContacts } from "./hiring-contacts";
+import { hiringContacts, recentHiringContacts } from "./hiring-contacts";
 import { referralMessage, referralTarget } from "./referrals";
 import type { Referral, ReferralTarget } from "./referrals";
 
@@ -20,6 +20,18 @@ const warpBuild: Route = {
 };
 
 const routes: Record<string, Route> = {
+  "Nickelfox Technologies": { label: "Hiring contact", name: "Seema Diwakr", title: "Job poster",
+    source: "https://in.linkedin.com/in/seema-diwakr",
+    note: "Her Full Stack Developer Intern post asks for immediate joining. Apply through the careers inbox listed under Hiring contacts." },
+  BOLD: { label: "Hiring contact", name: "Gitika Sharma", title: "Shared the virtual hiring drive",
+    source: "https://in.linkedin.com/in/gitikas",
+    note: "Her profile links the 5 December virtual engineering drive. Check your fit for the Noida SDET roles and use the recruitment inbox." },
+  "YES MADAM": { label: "Hiring contact", name: "Shivani Saxena", title: "Job poster",
+    source: "https://in.linkedin.com/in/shivani-saxena-2312751a1",
+    note: "She posted the Noida React Native opening, which asks for at least four years of experience." },
+  HCLTech: { label: "Hiring contact", name: "Dimple Malik", title: "Job poster",
+    source: "https://in.linkedin.com/jobs/view/frontend-developer-at-hcltech-4489748162",
+    note: "The LinkedIn vacancy identifies her as the job poster and offers a message link." },
   "Urban Company": { label: "Hiring contact", name: "Anishka Tyagi", title: "Revamp SDE II job poster",
     source: "https://in.linkedin.com/jobs/view/software-development-engineer-%E2%80%93-ii-at-urban-company-4491324431",
     note: "The vacancy identifies her as the poster and provides a messaging route. Ask who handles the Revamp team’s hiring." },
@@ -75,7 +87,7 @@ const routes: Record<string, Route> = {
     note: "The vacancy is on the Curlec team in Malaysia and requires fluency in Malay. Contact Curlec’s hiring team for this role." },
 };
 
-const contactTargets = hiringContacts.map(contact => ({
+const contactTargets = [...recentHiringContacts.filter(contact => routes[contact.company]), ...hiringContacts].map(contact => ({
   ...referralTarget(contact.company, contact.vacancy, contact.vacancyUrl ?? contact.url, contact.location),
   hook: contact.hook,
 }));
