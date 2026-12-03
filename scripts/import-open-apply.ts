@@ -66,7 +66,7 @@ function listing(row: SnapshotRow, known: Set<string>, seen: Set<string>) {
   if (known.has(key) || seen.has(key)) return;
   const rawDate = row.published.replace(" ", "T").replace(/\+00$/, "Z");
   if (!Number.isFinite(Date.parse(rawDate))) return;
-  const company = companyName(row);
+  const company = ["www.kkr.com", "kkr.com"].includes(url.hostname) ? "KKR" : companyName(row);
   const title = row.title.trim().slice(0, 160);
   if (!company || !title) return;
   const originalPlace = row.location?.trim() ?? "";
