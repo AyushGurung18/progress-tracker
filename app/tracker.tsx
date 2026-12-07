@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import {
-  BriefcaseBusiness, CalendarDays, Check, ChevronsUpDown, Download,
+  BriefcaseBusiness, CalendarDays, Check, ChevronsUpDown, ClipboardList, Download,
   LayoutGrid, Plus, Search, Settings, Upload, UsersRound, Telescope, MailPlus, Database,
 } from "lucide-react";
 import {
@@ -18,6 +18,7 @@ import { useCloudWorkspace } from "./cloud-workspace";
 import { Jobs } from "./jobs";
 import { Campaigns } from "./campaigns";
 import { Collection } from "./collection";
+import { ApplicationActivity } from "./application-activity";
 import { ReferralEditor } from "./referrals";
 import { auditedReferrals, reviewedDrafts } from "../lib/referral-audit";
 import { referralTarget } from "../lib/referrals";
@@ -31,6 +32,7 @@ import type { Job } from "../lib/job-search";
 const screens = [
   { id: "overview", label: "Overview", icon: LayoutGrid },
   { id: "applications", label: "Applications", icon: BriefcaseBusiness },
+  { id: "activity", label: "Application activity", icon: ClipboardList },
   { id: "follow-ups", label: "Follow-ups", icon: CalendarDays },
   { id: "jobs", label: "Find jobs", icon: Telescope },
   { id: "collection", label: "Collection", icon: Database },
@@ -531,6 +533,7 @@ export default function Tracker({ cloudEnabled, account }: {
   const page = {
     overview: { heading: "Job search overview", description: "See open vacancies, your application progress, and upcoming follow-ups." },
     applications: { heading: "Applications", description: "Search your roles and update their application stages." },
+    activity: { heading: "Application activity", description: "Review your application queue, recipients and submission receipts by designation." },
     "follow-ups": { heading: "Follow-ups", description: "Review interviews, deadlines, and reminders." },
     jobs: { heading: "Find jobs", description: "Find open roles on selected company career boards and add them to your tracker." },
     collection: { heading: "Vacancy collection", description: "Browse NCR, India, remote, and overseas vacancies. Find hiring contacts and track outreach." },
@@ -573,7 +576,7 @@ export default function Tracker({ cloudEnabled, account }: {
         <main className="content" id="main">
           <header className="page-head">
             <div><h1>{page.heading}</h1><p>{page.description}</p></div>
-            {ready && screen !== "settings" && screen !== "jobs" && screen !== "campaigns" && screen !== "collection" && (
+            {ready && screen !== "settings" && screen !== "jobs" && screen !== "campaigns" && screen !== "collection" && screen !== "activity" && (
               <button className="button primary page-action" onClick={screen === "leads" ? addLead : screen === "follow-ups" && applications.length ? addAction : add}>
                 <Plus size={19} strokeWidth={2.1} />
                 {screen === "leads" ? "Add lead" : screen === "follow-ups" && applications.length ? "Add follow-up" : "Add application"}
@@ -591,6 +594,7 @@ export default function Tracker({ cloudEnabled, account }: {
             add={add} showApplications={() => navigate("applications")} showFollowUps={() => navigate("follow-ups")}
             editGoal={() => setEditor({ type: "goal" })} />}
           {ready && screen === "applications" && <Applications applications={recent} open={openApplication} add={add} />}
+          {screen === "activity" && <ApplicationActivity account={Boolean(account)} signIn={signIn} />}
           {ready && screen === "follow-ups" && <FollowUps pending={pending} completed={completed} applications={applications}
             today={today} open={openAction} toggle={toggleAction} add={addAction} addApplication={add} />}
           {ready && screen === "jobs" && <Jobs applications={applications} account={Boolean(account)} signIn={signIn} save={saveJob} prepare={prepareCampaign} />}
