@@ -1,5 +1,5 @@
 export const designations = ["AI Engineering", "Backend", "Full-Stack", "Frontend"] as const;
-export const activityStages = ["Queued", "Attempting", "Submitted", "Needs input", "Unconfirmed", "Closed"] as const;
+export const activityStages = ["Queued", "Attempting", "Submitted", "Needs input", "Unconfirmed", "Deferred", "Closed"] as const;
 
 export type ActivityRow = {
   url: string; role: string; employer: string; location: string;

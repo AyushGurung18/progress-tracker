@@ -32,7 +32,7 @@ export async function GET(request: Request) {
         WHERE owner_email = ${email} AND (${stage}='' OR stage = ${stage})
           AND (${designation}='' OR designation = ${designation})
           AND (${search}='' OR position(${search} IN lower(concat_ws(' ', employer, role, recipient, location)))>0)
-        ORDER BY (stage='Queued'), priority, updated_at DESC, employer, role, url
+        ORDER BY CASE stage WHEN 'Deferred' THEN 2 WHEN 'Queued' THEN 1 ELSE 0 END, priority, updated_at DESC, employer, role, url
         LIMIT ${size + 1} OFFSET ${page * size}`,
       sql`SELECT designation, stage, count(*)::int AS total FROM shortlist.application_activity
         WHERE owner_email = ${email} GROUP BY designation, stage`,

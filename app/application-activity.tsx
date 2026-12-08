@@ -54,7 +54,7 @@ export function ApplicationActivity({ account, signIn }: { account: boolean; sig
   return <section className="panel">
     {result && <header className="section-head">
       <div className="campaign-actions">
-        {["Submitted", "Needs input", "Unconfirmed", "Queued"].map(value => {
+        {["Submitted", "Needs input", "Unconfirmed", "Queued", "Deferred"].map(value => {
           const count = result.totals.filter(row => row.stage === value && (!designation || row.designation === designation))
             .reduce((sum, row) => sum + row.total, 0);
           return <button className="button secondary compact-button" key={value}
