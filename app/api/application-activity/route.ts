@@ -2,6 +2,8 @@ import { activityStages, designations } from "../../../lib/application-activity"
 import { database } from "../../../lib/database";
 import { signedInUser } from "../../../lib/neon-auth";
 import { recordApplicationSubmission, scanApplicationQueue } from "../../../lib/application-queue";
+import { roleKinds } from "../../../lib/campaign-model";
+import { selectedResume } from "../../../lib/campaign-worker";
 
 export const maxDuration = 45;
 const size = 30;
@@ -16,6 +18,17 @@ export async function GET(request: Request) {
     if (!user) return json({ error: "Sign in to view your application activity." }, 401);
     if (!user.emailVerified) return json({ error: "Verify your email to view your application activity." }, 403);
     const args = new URL(request.url).searchParams;
+    const resume = args.get("resume");
+    if (resume !== null) {
+      const kind = roleKinds.find(kind => kind === resume);
+      if (!kind) return json({ error: "Invalid résumé type." }, 400);
+      const file = await selectedResume(user.id, kind);
+      if (!file) return json({ error: "Upload a PDF in the Résumé Library first." }, 404);
+      const name = file.filename.replace(/[^a-z0-9._ -]/gi, "_").slice(0, 120) || "Resume.pdf";
+      return new Response(new Uint8Array(Buffer.from(file.base64, "base64")), {
+        headers: { ...headers, "Content-Type": "application/pdf", "Content-Disposition": 'attachment; filename="' + name + '"' },
+      });
+    }
     const stage = args.get("stage") ?? "";
     const designation = args.get("designation") ?? "";
     const search = (args.get("q") ?? "").toLowerCase().trim().slice(0, 120);
@@ -27,7 +40,7 @@ export async function GET(request: Request) {
     }
     const email = user.email.trim().toLowerCase();
     const sql = database();
-    const [rows, totals] = await sql.transaction([
+    const [rows, totals, resumes] = await sql.transaction([
       sql`SELECT url, role, employer, location, designation, stage, recipient, channel, materials, receipt, history,
           submitted_at, follow_up_on, updated_at, queue_checked_at
         FROM shortlist.application_activity
@@ -39,8 +52,10 @@ export async function GET(request: Request) {
         LIMIT ${size + 1} OFFSET ${page * size}`,
       sql`SELECT designation, stage, count(*)::int AS total FROM shortlist.application_activity
         WHERE owner_email = ${email} GROUP BY designation, stage`,
+      sql`SELECT kind, filename FROM shortlist.outreach_resumes
+        WHERE user_id = ${user.id} AND pdf IS NOT NULL`,
     ]);
-    return json({ rows: rows.slice(0, size), more: rows.length > size, totals });
+    return json({ rows: rows.slice(0, size), more: rows.length > size, totals, resumes });
   } catch {
     return json({ error: "Could not load application activity." }, 503);
   }

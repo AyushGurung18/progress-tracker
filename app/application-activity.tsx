@@ -4,10 +4,11 @@ import { useEffect, useState } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { activityStages, designations } from "../lib/application-activity";
 import type { ActivityRow } from "../lib/application-activity";
+import type { ResumeEntry } from "../lib/campaign-model";
 import { Modal } from "./forms";
 
 type Total = Pick<ActivityRow, "designation" | "stage"> & { total: number };
-type Activity = { rows: ActivityRow[]; totals: Total[]; more: boolean };
+type Activity = { rows: ActivityRow[]; totals: Total[]; more: boolean; resumes?: Pick<ResumeEntry, "kind" | "filename">[] };
 type Scan = { checked: number; ready: number; closed: number; needsInput: number; unverified: number; more: boolean };
 const timestamp = new Intl.DateTimeFormat("en-IN", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata",
@@ -167,13 +168,19 @@ export function ApplicationActivity({ account, signIn }: { account: boolean; sig
     {loading && <p role="status" className="form-detail">Loading application activity…</p>}
     {error && <p role="alert" className="form-detail">{error}</p>}
     {!loading && !error && !result?.rows.length && <p className="form-detail">No matching activity.</p>}
-    {!loading && !error && result?.rows.map(row => <article className="catalog-row" key={row.url + "|" + row.role}>
+    {!loading && !error && result?.rows.map(row => {
+      const kind = row.designation === "AI Engineering" ? "AI" : row.designation;
+      const resume = result.resumes?.find(item => item.kind === kind) ?? result.resumes?.find(item => item.kind === "Master");
+      return <article className="catalog-row" key={row.url + "|" + row.role}>
       <div>
         <h3>{row.employer} · {row.role}</h3>
         <p>{[row.designation, row.location].filter(Boolean).join(" · ")}</p>
         {row.recipient && <p>Recipient {row.recipient}</p>}
         {row.submitted_at && <p>Submitted {timestamp.format(new Date(row.submitted_at))} IST</p>}
         {row.receipt && <p>{row.receipt}</p>}
+        {row.stage === "Ready" && <p>{resume
+          ? (resume.kind === "Master" ? "Master fallback · " : "Résumé · ") + resume.filename
+          : "Upload a matching résumé in the Campaigns Résumé Library to download it here."}</p>}
         {row.follow_up_on && <p>Follow-up {day.format(new Date(row.follow_up_on + "T12:00:00Z"))}</p>}
         {!!row.history.length && <details><summary>Submission details</summary>
           {row.channel && <p>{row.channel}</p>}
@@ -188,6 +195,8 @@ export function ApplicationActivity({ account, signIn }: { account: boolean; sig
         <a className="button secondary compact-button" href={row.stage === "Ready" ? applicationLink(row.url) : row.url} target="_blank" rel="noreferrer">
           {row.stage === "Ready" ? "Open application" : "Open vacancy"} <ArrowUpRight size={14} />
         </a>
+        {row.stage === "Ready" && resume && <a className="button secondary compact-button"
+          href={"/api/application-activity?" + new URLSearchParams({ resume: kind })}>Download résumé</a>}
         {(row.stage === "Ready" || row.stage === "Queued" || row.stage === "Unconfirmed") &&
           <button className="button secondary compact-button" type="button" onClick={() => {
             setReceipt("");
@@ -195,7 +204,8 @@ export function ApplicationActivity({ account, signIn }: { account: boolean; sig
             setSubmission(row);
           }}>Record receipt</button>}
       </div>
-    </article>)}
+      </article>;
+    })}
     {!loading && !error && result && (page > 0 || result.more) && <div className="section-footer">
       <button className="button secondary compact-button" disabled={page === 0} onClick={() => changePage(page - 1)}>Previous</button>
       <span>Page {page + 1}</span>
