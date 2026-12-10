@@ -32,9 +32,10 @@ export function guessEmails(name: string, domain: string) {
 }
 
 export function roleKind(title: string): RoleKind {
-  if (/\b(ai|llm|machine learning|applied scientist|ml engineer)\b/i.test(title)) return "AI";
-  if (/front[ -]?end|ui engineer/i.test(title)) return "Frontend";
-  if (/back[ -]?end|platform engineer|infrastructure/i.test(title)) return "Backend";
+  if (/\b(?:front[\s-]?end|ui engineer)\b/i.test(title)) return "Frontend";
+  if (/\bfull[\s-]?stack\b/i.test(title)) return "Full-Stack";
+  if (/\b(?:ai|gen[\s-]?ai|llm|machine learning|applied scientist|ml engineer)\b/i.test(title)) return "AI";
+  if (/\b(?:back[\s-]?end|platform engineer|infrastructure|software (?:development engineer|engineer|developer)|sde|swe)\b/i.test(title)) return "Backend";
   return "Full-Stack";
 }
 

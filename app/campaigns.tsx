@@ -70,6 +70,7 @@ function Editor({ campaign, seed, seedEmail, contacts, data, close, saved }: {
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [emails, setEmails] = useState<string[]>([]);
+  const [roleTypeChosen, setRoleTypeChosen] = useState(Boolean(campaign));
   const update = <K extends keyof Draft>(field: K, value: Draft[K]) => setDraft(current => ({ ...current, [field]: value }));
   const field = (name: keyof Draft) => ({
     value: String(draft[name]), onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => update(name, event.target.value),
@@ -99,7 +100,7 @@ function Editor({ campaign, seed, seedEmail, contacts, data, close, saved }: {
       setDraft(current => ({
         ...current, role: parsed.role || current.role, company: parsed.company || current.company,
         domain: parsed.domain || current.domain, description: parsed.description, skills: parsed.skills || current.skills,
-        painPoints: parsed.painPoints || current.painPoints, kind: parsed.role ? parsed.kind : current.kind,
+        painPoints: parsed.painPoints || current.painPoints, kind: parsed.role && !roleTypeChosen ? parsed.kind : current.kind,
       }));
       setEmails(parsed.contactEmails ?? []);
       setStatus("Vacancy details extracted. Review the fields before using them.");
@@ -130,8 +131,14 @@ function Editor({ campaign, seed, seedEmail, contacts, data, close, saved }: {
             <button type="button" className="button secondary compact-button" disabled={busy} onClick={importDetails}>Extract vacancy details</button>
             <div className="form-grid">
               <label>Company<input {...field("company")} required maxLength={120} /></label>
-              <label>Role title<input {...field("role")} required maxLength={120} /></label>
-              <label>Role type<select value={draft.kind} onChange={event => update("kind", event.target.value as RoleKind)}>{roleKinds.map(kind => <option key={kind}>{kind}</option>)}</select></label>
+              <label>Role title<input value={draft.role} onChange={event => {
+                const role = event.target.value;
+                setDraft(current => ({ ...current, role, kind: roleTypeChosen ? current.kind : roleKind(role) }));
+              }} required maxLength={120} /></label>
+              <label>Role type<select value={draft.kind} onChange={event => {
+                setRoleTypeChosen(true);
+                update("kind", event.target.value as RoleKind);
+              }}>{roleKinds.map(kind => <option key={kind}>{kind}</option>)}</select></label>
               <label>Company time zone<input {...field("timezone")} required list="company-timezones" maxLength={80} /></label>
             </div>
             <datalist id="company-timezones">
@@ -187,7 +194,9 @@ function Editor({ campaign, seed, seedEmail, contacts, data, close, saved }: {
             <label>Day 4 · Short follow-up<textarea {...field("bump")} rows={4} maxLength={6000} /></label>
             <label>Day 9 · Value-add follow-up<textarea {...field("valueAdd")} rows={4} maxLength={6000} /></label>
             <label className="inline-check"><input type="checkbox" checked={draft.attachResume} onChange={event => update("attachResume", event.target.checked)} /> Attach résumé to the opening email</label>
-            {draft.attachResume && <p className="form-detail">{attachment ? attachment.filename + " · " + attachment.kind : "Upload a matching PDF or master résumé in Résumé library."}</p>}
+            {draft.attachResume && <p className="form-detail">{attachment
+              ? attachment.kind === "Master" ? "Master fallback · " + attachment.filename : attachment.kind + " résumé · " + attachment.filename
+              : "Upload a matching PDF or master résumé in Résumé library."}</p>}
           </fieldset>
           {status && <p role="status" className="campaign-feedback">{status}</p>}
         </div>

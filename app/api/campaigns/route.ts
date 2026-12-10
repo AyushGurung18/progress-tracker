@@ -154,8 +154,8 @@ export async function POST(request: Request) {
         WHERE user_id = ${user.id} AND kind IN (${draft.kind}, 'Master')`;
       const master = rows.find(row => row.kind === "Master");
       const selected = rows.find(row => row.kind === draft.kind) ?? master;
-      const resume = master?.resume_text || selected?.resume_text || "";
-      if (input.ai === true && !resume) return error("Add your master résumé text or PDF before generating an AI hook.");
+      const resume = selected?.resume_text || master?.resume_text || "";
+      if (input.ai === true && !resume) return error("Add résumé text or a PDF for this role type or the Master profile before generating an AI hook.");
       if (input.ai === true && !await aiAvailable()) return error("The AI provider has no enabled model. Use the local draft or configure an available model.", 503);
       return json(await makeMessages(draft, resume, { pitch: selected?.pitch ?? "", portfolio: selected?.portfolio ?? "" }, user.name, input.ai === true));
     }
